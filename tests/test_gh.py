@@ -36,11 +36,16 @@ def ok(stdout: str) -> proc.Result:
 class FakeGh:
     """Answers gh calls in order from canned Results or exceptions; records argv."""
 
-    def __init__(self, *responses):
+    def __init__(self, *responses, token_result=None):
+        self.token_result = token_result or proc.Result(1, "", "")
+        self.token_calls = 0
         self.responses = list(responses)
         self.calls: list[tuple[list[str], float]] = []
 
     def __call__(self, argv, timeout):
+        if argv == ["gh", "auth", "token", "--hostname", "github.com"]:
+            self.token_calls += 1
+            return self.token_result
         self.calls.append((argv, timeout))
         response = self.responses.pop(0)
         if isinstance(response, Exception):
@@ -288,16 +293,19 @@ def public(monkeypatch):
     def respond(*responses):
         queue = iter(responses)
 
-        def open_url(request, timeout):
-            calls.append(request)
+        def transport(self, method, url, headers, body):
+            calls.append(gh.urllib.request.Request(url, headers=headers))
             value = next(queue)
+            if isinstance(value, HTTPError):
+                with value:
+                    return value.code, value.headers, value.read()
             if isinstance(value, Exception):
                 raise value
-            response = BytesIO(value.encode())
-            response.headers = Message()
-            return response
+            if isinstance(value, tuple):
+                return value
+            return 200, {}, value.encode()
 
-        monkeypatch.setattr(gh._Gh, "open_public", lambda self, request: open_url(request, gh.TIMEOUT))
+        monkeypatch.setattr(gh._Gh, "transport", transport)
         return calls
     return respond
 
@@ -582,3 +590,91 @@ def test_proc_run_file_limit_passes_argv_env_and_cwd_unchanged(tmp_path):
 def test_proc_run_file_limit_missing_executable():
     with pytest.raises(proc.Missing):
         proc.run(["rsrc-no-such-executable-7f3a"], timeout=5, file_limit=1000)
+
+
+def test_signed_repo_token_is_local_and_redirects_are_counted(rsrc, public):
+    token = "FAKE-credential-for-test"
+    rename, readme, external = json.loads((FIXTURES / "gh_redirects.json").read_text())
+    def redirect(entry):
+        return entry["status"], {"Location": entry["location"]}, b""
+    calls = public(redirect(rename), REPO, redirect(readme), (302, {"Location": external["url"]}, b""),
+                   redirect(external), README, RELEASE)
+    runner = FakeGh(token_result=ok(token + "\n"))
+    code, out = rsrc(["repo", "mitsuhiko/flask"], runner)
+    assert code == 0 and out["backend"] == "github-rest-auth"
+    assert runner.token_calls == 1 and not runner.calls
+    assert [call.get_header("Authorization") for call in calls] == [
+        "Bearer " + token, "Bearer " + token, "Bearer " + token, "Bearer " + token, None, None, "Bearer " + token,
+    ]
+    assert [call.full_url for call in calls][4:6] == [external["url"], external["location"]]
+    assert [entry["requests"] for entry in out["meta"]["attempts"]] == [2, 4, 1]
+    assert token not in json.dumps(out)
+
+
+@pytest.mark.parametrize("response, expected", [
+    ((401, {}, b"invalid"), "auth_failed"),
+    ((429, {}, b"limited"), "rate_limited"),
+    ((403, {}, b"abuse detection mechanism"), "rate_limited"),
+    ((500, {}, b"upstream echoed FAKE-credential-for-test"), "upstream_error"),
+    ((200, {}, b'{"message":"FAKE-credential-for-test"}'), "upstream_error"),
+    ((200, {}, REPO.replace("example.org", r"FAKE-credential-for-\u0074est").encode()), "upstream_error"),
+    ((302, {"Location": "https://elsewhere.example/FAKE-credential-for-test"}, b""), "upstream_error"),
+    (OSError("interrupted FAKE-credential-for-test"), "network_error"),
+    (RuntimeError("unexpected FAKE-credential-for-test"), "upstream_error"),
+])
+def test_signed_failure_keeps_credential_out_of_errors_and_output(public, capsys, response, expected):
+    token = "FAKE-credential-for-test"
+    ctx = cli.Context(environ={}, runner=FakeGh(token_result=ok(token)))
+    calls = public(response, response)
+    session = gh._Gh(ctx)
+    try:
+        with pytest.raises(gh._Failed) as caught:
+            session.rest("repos/example-org/example-cli", gh._repo_record)
+        assert token not in str(caught.value)
+    finally:
+        session.close()
+    assert cli.main(["gh", "repo", "example-org/example-cli"], ctx) == 1
+    stdout, stderr = capsys.readouterr()
+    assert token not in stdout + stderr
+    out = json.loads(stdout)
+    assert out["error"]["code"] == expected and out["items"] == []
+    assert len(calls) == 2
+
+
+def test_redirect_cap_stops_before_another_get(rsrc, public):
+    calls = public(*[(301, {"Location": "/loop"}, b"")] * 20)
+    code, out = rsrc(["repo", "a/b"], FakeGh(token_result=ok("fake-test-token")))
+    assert code == 1 and "request cap" in out["error"]["message"]
+    assert len(calls) == out["meta"]["attempts"][0]["requests"] == 20
+
+
+@pytest.mark.parametrize("token_result", [ok("  \n"), ok("unexpected output\nsecond line"),
+                                           proc.Result(1, "discard-this-value", "keychain unavailable")])
+def test_unavailable_gh_token_preserves_cli_access(rsrc, token_result):
+    runner = FakeGh(ok(REPO), ok(README), ok(RELEASE), token_result=token_result)
+    code, out = rsrc(["repo", "example-org/example-cli"], runner)
+    assert code == 0 and out["backend"] == "gh" and runner.token_calls == 1
+
+
+def test_enterprise_never_asks_for_a_dotcom_credential(rsrc):
+    runner = FakeGh(ok(REPO), ok(README), ok(RELEASE))
+    code, out = rsrc(["repo", "example-org/example-cli"], runner, {"GH_HOST": "git.example.org"})
+    assert code == 0 and out["backend"] == "gh" and runner.token_calls == 0
+
+
+def test_cross_host_redirect_chain_cannot_restore_authorization(rsrc, public):
+    calls = public((302, {"Location": "https://api.github.com:9443/read"}, b""),
+                   (302, {"Location": "https://api.github.com/repositories/1"}, b""),
+                   REPO, README, RELEASE)
+    code, _ = rsrc(["repo", "example-org/example-cli"], FakeGh(token_result=ok("test-value")))
+    assert code == 0
+    assert [r.get_header("Authorization") for r in calls[:3]] == ["Bearer test-value", None, None]
+
+
+def test_signed_readme_rate_limit_suppresses_release(rsrc, public):
+    calls = public(REPO, (403, {"X-RateLimit-Remaining": "0"}, b"rate limit"), RELEASE)
+    runner = FakeGh(token_result=ok("test-value"))
+    code, out = rsrc(["repo", "example-org/example-cli"], runner)
+    assert code == 1 and not out["ok"] and out["error"]["code"] == "rate_limited"
+    assert len(calls) == 2 and runner.token_calls == 1 and not runner.calls
+    assert [r["outcome"] for r in out["meta"]["attempts"]] == ["ok", "rate_limited"]
