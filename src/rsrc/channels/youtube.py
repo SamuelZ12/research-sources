@@ -416,7 +416,7 @@ def _transcript(ytdlp: _YtDlp, video_id: str, info: dict, words: int, notes: lis
     except policy.Unavailable as refusal:
         record["status"] = refusal.status
         notes.append(f"no transcript: {refusal.status}")
-        return None, record, None
+        return None, record, _Failed("upstream_error", f"No transcript: {refusal.status.replace('_', ' ')}.")
     except _Failed as failure:
         record["status"] = _RUN_STATUS.get(failure.code, "upstream_error")
         return None, record, failure

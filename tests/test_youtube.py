@@ -736,7 +736,8 @@ def refused(out, status: str, language: str | None = "en") -> bool:
     """The item is there without text, and the record and a note give the reason."""
     [item] = out["items"]
     assert item["title"] == "Fable 5.2 or Opus? When to use each model in Claude Code"
-    assert item["text"] is None and out["error"] is None
+    assert item["text"] is None and not out["ok"]
+    assert out["error"]["message"] == f"No transcript: {status.replace('_', ' ')}."
     assert item["raw"]["transcript"] == {"status": status, "source": None, "language": language, "track": None,
                                          "words": 0, "truncated": False}
     assert out["meta"]["notes"] == [f"no transcript: {status}"]
@@ -830,11 +831,11 @@ def test_recognition_limits_refuse_before_the_audio_run(rsrc, fields, status):
     code, out = rsrc(["read", UPLOADED], fake)
 
     [item] = out["items"]
-    assert code == 0 and len(fake.calls) == 1
+    assert code == 1 and len(fake.calls) == 1
     assert item["text"] is None and item["raw"]["transcript"]["status"] == status
     assert "model" not in item["raw"]["transcript"]
     assert out["meta"]["notes"] == [f"no transcript: {status}"]
-    assert out["meta"]["attempts"][0] == {"backend": "yt-dlp", "outcome": "ok", "requests": 1,
+    assert out["meta"]["attempts"][0] == {"backend": "yt-dlp", "outcome": "upstream_error", "requests": 1,
                                           "ms": out["meta"]["attempts"][0]["ms"]}
 
 
@@ -844,7 +845,7 @@ def test_without_vidscribe_on_path_there_is_no_audio_run(rsrc, environ):
 
     code, out = rsrc(["read", UPLOADED], fake)
 
-    assert code == 0 and len(fake.calls) == 1 and refused(out, "vidscribe_missing")
+    assert code == 1 and len(fake.calls) == 1 and refused(out, "vidscribe_missing")
 
 
 @pytest.mark.parametrize("size", [None, 0, MAX_AUDIO + 1])
@@ -853,7 +854,7 @@ def test_an_audio_file_that_is_missing_empty_or_too_large_is_not_recognised(rsrc
 
     code, out = rsrc(["read", UPLOADED], fake)
 
-    assert code == 0 and len(fake.calls) == 2 and refused(out, "audio_size_limit")
+    assert code == 1 and len(fake.calls) == 2 and refused(out, "audio_size_limit")
     assert out["meta"]["attempts"][0]["requests"] == 2
 
 
@@ -876,15 +877,15 @@ def test_vidscribe_failing_is_a_missing_transcript_not_a_failed_read(rsrc, vidsc
 
     code, out = rsrc(["read", UPLOADED], fake)
 
-    assert code == 0 and len(fake.calls) == 3 and refused(out, "local_asr_error")
-    assert out["meta"]["attempts"][0]["outcome"] == "ok"
+    assert code == 1 and len(fake.calls) == 3 and refused(out, "local_asr_error")
+    assert out["meta"]["attempts"][0]["outcome"] == "upstream_error"
 
 
 @pytest.mark.parametrize("stdout", ["", " \n\n"])
 def test_vidscribe_printing_nothing_is_an_empty_transcript(rsrc, stdout):
     code, out = rsrc(["read", UPLOADED], recognition(ok(stdout, VIDSCRIBE_STDERR)))
 
-    assert code == 0 and refused(out, "transcript_empty")
+    assert code == 1 and refused(out, "transcript_empty")
 
 
 @pytest.mark.parametrize("video, fake", [(UPLOADED, read_uploaded), (DUBBED, read_dubbed)])
@@ -904,7 +905,7 @@ def test_a_video_whose_only_captions_are_in_another_language_is_never_recognised
     code, out = rsrc(["read", UPLOADED], fake)
 
     # the track choice stops before it names a language
-    assert code == 0 and len(fake.calls) == 1 and refused(out, "original_caption_unavailable", language=None)
+    assert code == 1 and len(fake.calls) == 1 and refused(out, "original_caption_unavailable", language=None)
 
 
 # read: usage and setup
@@ -1050,8 +1051,8 @@ def test_a_track_choice_that_gives_no_track_returns_the_details_and_makes_no_oth
 
     code, out = rsrc(["read", UPLOADED], fake)
 
-    assert code == 0 and len(fake.calls) == 1 and refused(out, status, language=None)
-    assert out["meta"]["attempts"][0]["outcome"] == "ok" and out["meta"]["attempts"][0]["requests"] == 1
+    assert code == 1 and len(fake.calls) == 1 and refused(out, status, language=None)
+    assert out["meta"]["attempts"][0]["outcome"] == "upstream_error" and out["meta"]["attempts"][0]["requests"] == 1
 
 
 def test_a_warning_on_the_metadata_run_means_no_caption_request(rsrc):
@@ -1060,7 +1061,7 @@ def test_a_warning_on_the_metadata_run_means_no_caption_request(rsrc):
     code, out = rsrc(["read", UPLOADED], fake)
 
     [item] = out["items"]
-    assert code == 0 and len(fake.calls) == 1 and out["error"] is None
+    assert code == 1 and len(fake.calls) == 1 and out["error"]["code"] == "upstream_error"
     assert item["title"] == "Fable 5.2 or Opus? When to use each model in Claude Code" and item["text"] is None
     assert item["raw"]["transcript"] == {"status": "incomplete_metadata", "source": None, "language": None,
                                          "track": None, "words": 0, "truncated": False}
@@ -1083,7 +1084,7 @@ def test_a_warning_on_the_metadata_run_means_no_speech_recognition_either(rsrc):
 
     code, out = rsrc(["read", UPLOADED], fake)
 
-    assert code == 0 and len(fake.calls) == 1
+    assert code == 1 and len(fake.calls) == 1
     assert out["items"][0]["raw"]["transcript"]["status"] == "incomplete_metadata"
 
 
@@ -1092,7 +1093,7 @@ def test_a_caption_run_that_leaves_no_file_is_caption_fetch_empty(rsrc):
 
     code, out = rsrc(["read", UPLOADED], fake)
 
-    assert code == 0 and len(fake.calls) == 2 and refused(out, "caption_fetch_empty")
+    assert code == 1 and len(fake.calls) == 2 and refused(out, "caption_fetch_empty")
     assert out["meta"]["attempts"][0]["requests"] == 2
 
 
@@ -1101,7 +1102,7 @@ def test_a_caption_file_over_4_mib_is_caption_fetch_empty(rsrc):
 
     code, out = rsrc(["read", UPLOADED], fake)
 
-    assert code == 0 and len(fake.calls) == 2 and refused(out, "caption_fetch_empty")
+    assert code == 1 and len(fake.calls) == 2 and refused(out, "caption_fetch_empty")
 
 
 def test_a_caption_file_of_exactly_4_mib_is_read(rsrc):
@@ -1120,7 +1121,7 @@ def test_a_caption_file_that_cannot_be_read_is_caption_fetch_empty(rsrc):
 
     code, out = rsrc(["read", UPLOADED], FakeRunner(ok(META_UPLOADED), unreadable))
 
-    assert code == 0 and refused(out, "caption_fetch_empty")
+    assert code == 1 and refused(out, "caption_fetch_empty")
 
 
 @pytest.mark.parametrize("vtt", ["", "WEBVTT\nKind: captions\nLanguage: en\n", "WEBVTT\n\n00:00.000 --> 00:02.000\n<c> </c>\n"])
@@ -1129,7 +1130,7 @@ def test_a_caption_file_with_no_spoken_text_is_transcript_empty(rsrc, vtt):
 
     code, out = rsrc(["read", UPLOADED], fake)
 
-    assert code == 0 and len(fake.calls) == 2 and refused(out, "transcript_empty")
+    assert code == 1 and len(fake.calls) == 2 and refused(out, "transcript_empty")
 
 
 # read: a run fails
@@ -1385,7 +1386,7 @@ def test_with_nothing_left_vidscribe_is_not_started(rsrc, clock):
 
     code, out = rsrc(["read", UPLOADED], fake)
 
-    assert code == 0 and len(fake.calls) == 2 and refused(out, "local_asr_error")
+    assert code == 1 and len(fake.calls) == 2 and refused(out, "local_asr_error")
 
 
 def test_search_has_no_100_s_ceiling(rsrc, clock):
@@ -1406,7 +1407,7 @@ def test_a_caption_address_that_cannot_be_parsed_is_never_chosen(rsrc):
 
     code, out = rsrc(["read", UPLOADED], fake)
 
-    assert code == 0 and len(fake.calls) == 1 and refused(out, "original_caption_unavailable", language=None)
+    assert code == 1 and len(fake.calls) == 1 and refused(out, "original_caption_unavailable", language=None)
 
 
 def test_an_unparseable_address_on_another_track_does_not_lose_the_read(rsrc):
