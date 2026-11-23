@@ -55,11 +55,13 @@ class FakeEgo:
 
 
 @pytest.fixture
-def rsrc(monkeypatch, capsys):
+def rsrc(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(cli, "CHANNELS", [reddit])
+    ego = tmp_path / "ego-browser"
+    ego.touch(mode=0o700)
 
     def run(argv, fake, redirect=None):
-        ctx = cli.Context(environ={}, runner=fake, redirect=redirect, sleep=lambda s: None)
+        ctx = cli.Context(environ={"PATH": str(tmp_path)}, runner=fake, redirect=redirect, sleep=lambda s: None)
         code = cli.main(["reddit", *argv], ctx)
         out = capsys.readouterr().out
         assert len(out.splitlines()) == 1

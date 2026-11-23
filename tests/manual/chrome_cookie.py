@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
-from rsrc.chrome import Tab, WebSocket, discover
+from rsrc.chrome import OwnedTab, Tab, WebSocket, discover
 from contextlib import closing
 
 
@@ -39,27 +39,37 @@ def record(endpoint, fixture):
         received.append(message)
         return message
 
+    def probe(tab_class, url):
+        received.clear()
+        seen.clear()
+        with patch.object(WebSocket, "receive", capture):
+            with tab_class(endpoint) as tab:
+                tab.navigate(url)
+                result = tab.evaluate("fetch('/check').then(r => r.ok)")
+                assert result is True and seen == [True]
+            target = next(obj["params"]["targetInfo"]["targetId"] for obj in map(json.loads, received)
+                          if obj.get("method") == "Target.attachedToTarget")
+            with closing(WebSocket(discover(endpoint))) as check:
+                check.send(json.dumps({"id": 1, "method": "Target.getTargetInfo",
+                                       "params": {"targetId": target}}).encode())
+                reply = json.loads(check.receive(time.monotonic() + 3))
+                assert reply.get("error", {}).get("message") == "No target with given id found"
+        assert received and all(marker not in m for m in received), "Synthetic cookie reached protocol client"
+        messages = [json.loads(m) for m in received]
+        print(f"{tab_class.__name__}: {len(messages)} CDP messages, server received cookie, "
+              "zero occurrences in CDP, target closed")
+        return messages
+
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            with patch.object(WebSocket, "receive", capture):
-                with Tab(endpoint) as tab:
-                    tab.navigate(f"http://127.0.0.1:{server.server_port}/robots.txt")
-                    result = tab.evaluate("fetch('/check').then(r => r.ok)")
-                    assert result is True and seen == [True]
-                target = next(obj["result"]["targetId"] for obj in map(json.loads, received)
-                              if "targetId" in obj.get("result", {}))
-                with closing(WebSocket(discover(endpoint))) as check:
-                    check.send(json.dumps({"id": 1, "method": "Target.getTargetInfo",
-                                           "params": {"targetId": target}}).encode())
-                    reply = json.loads(check.receive(time.monotonic() + 3))
-                    assert reply.get("error", {}).get("message") == "No target with given id found"
+            url = f"http://127.0.0.1:{server.server_port}/robots.txt"
+            messages = probe(Tab, url)
+            probe(OwnedTab, url)
         finally:
             server.shutdown()
             thread.join()
-    assert received and all(marker not in m for m in received), "Synthetic cookie reached protocol client"
-    messages = [json.loads(m) for m in received]
     # Keep response shapes and event ordering. Map ephemeral protocol handles to fixture handles.
     aliases = {}
     def normalize(obj):
@@ -71,7 +81,6 @@ def record(endpoint, fixture):
                     for k, v in obj.items()}
         return obj
     Path(fixture).write_text(json.dumps(normalize(messages), indent=2) + "\n")
-    print(f"{len(received)} CDP messages, server received cookie, zero occurrences in CDP")
 
 
 if __name__ == "__main__":

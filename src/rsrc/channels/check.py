@@ -12,7 +12,7 @@ from rsrc.channels import bluesky
 from rsrc.channels import hn as hnc
 from rsrc.channels import polymarket as pmc
 from rsrc.channels import producthunt
-from rsrc.channels import reddit as rc
+from rsrc.channels import reddit as rc, reddit_chrome
 from rsrc.channels import x as xc
 from rsrc.channels import youtube as ytc
 from rsrc.channels.x import auth, connection, fx, search
@@ -32,7 +32,7 @@ def register(subparsers) -> None:
     parser = subparsers.add_parser("check", help=f"probe each channel's setup ({', '.join(NAMES)})",
                                    description="By default check all ten channels. Probe HN, Polymarket, Bluesky search, "
                                                "Product Hunt search, the App Store catalog and an Ashby board, read YouTube metadata "
-                                               "with yt-dlp, and check GitHub access. X setup and Ego Lite "
+                                               "with yt-dlp, and check GitHub access. X and Reddit browser setup "
                                                "are checked locally unless their live flag is set.")
     parser.add_argument("channels", nargs="*", type=_channel_name, metavar="CHANNEL",
                         help=f"channels to check: {', '.join(NAMES)} (default: all)")
@@ -41,7 +41,7 @@ def register(subparsers) -> None:
                              "run one FxTwitter search (no login; 1 request for the read, up to 4 when it "
                              "has to retry, and 1 for the search)")
     parser.add_argument("--live-reddit", action="store_true",
-                        help="also load one Reddit search page in Ego (1 page load, in your browser)")
+                        help="also load one Reddit search page (1 page load, in your browser)")
     parser.set_defaults(run=run, action="check")
 
 
@@ -303,37 +303,53 @@ REDDIT_PROBE_TIMEOUT = 20  # listing task spaces is local; a hung Ego should not
 
 
 def probe_reddit(ctx, live: bool, attempts: list) -> tuple[str, dict]:
-    """ego-browser answers and reaches the running app. Unless `live`, no page is opened and
-    nothing hits Reddit; with it, one search page is loaded and one result read from it."""
-    started = time.monotonic()
-    try:
-        result = (ctx.runner or proc.run)(["ego-browser", "nodejs", "-e", REDDIT_PROBE], REDDIT_PROBE_TIMEOUT)
-    except proc.Missing:
-        attempts.append(env.attempt(rc.BACKEND, "config"))
-        raise _Failed("config", "ego-browser not found; install Ego Lite and keep it running") from None
-    except proc.Timeout:
-        attempts.append(env.attempt(rc.BACKEND, "timeout", ms=env.elapsed_ms(started)))
-        raise _Failed("timeout", f"ego-browser did not answer within {REDDIT_PROBE_TIMEOUT} s; "
-                                 "is Ego Lite running?") from None
-    if result.code != 0 or rc.result_line(result, "RSRC_REDDIT_OK") is None:
-        attempts.append(env.attempt(rc.BACKEND, "upstream_error", ms=env.elapsed_ms(started)))
-        tail = rc.output_tail(result, "RSRC_REDDIT_OK")
-        what = f"ego-browser exited with code {result.code}" if result.code else "ego-browser printed no answer"
-        raise _Failed("upstream_error", what + (f": {tail}" if tail else "") + "; is Ego Lite running?")
-    attempts.append(env.attempt(rc.BACKEND, "ok", ms=env.elapsed_ms(started)))
+    backend = rc.choose_backend(ctx)
+    raw = {"backend": backend}
+    if backend == rc.BACKEND:
+        _probe_ego(ctx, attempts, raw)
+        raw["ego_browser"] = "ok"
+        label = "ego-browser answered"
+    else:
+        started = time.monotonic()
+        try:
+            reddit_chrome.endpoint_for(ctx.environ, start=False)
+        except reddit_chrome.SetupError as e:
+            attempts.append(env.attempt(backend, "config", ms=env.elapsed_ms(started)))
+            raise _Failed("config", str(e), raw) from None
+        attempts.append(env.attempt(backend, "ok", ms=env.elapsed_ms(started)))
+        label = "reddit-chrome: Chrome endpoint reachable"
     if not live:
-        return "ego-browser answered (no Reddit request made)", {"ego_browser": "ok"}
+        return label + " (no Reddit request made)", raw
     search = rc.run_search(SimpleNamespace(query=LIVE_REDDIT_QUERY, subreddit=None, time="month",
-                                           sort="relevance", limit=1), ctx)
+                                           sort="relevance", limit=1, backend=backend), ctx)
     attempts.extend(search["meta"]["attempts"])
-    raw = {"ego_browser": "ok", "live": {"query": LIVE_REDDIT_QUERY, "posts": len(search["items"])}}
+    raw["live"] = {"query": LIVE_REDDIT_QUERY, "posts": len(search["items"])}
     if search["error"]:
         raise _Failed(search["error"]["code"], search["error"]["message"], raw)
     if not search["items"]:
         # A common word with no results in the past month is a page rsrc could not read.
         attempts[-1]["outcome"] = "upstream_error"
         raise _Failed("upstream_error", f"Reddit search for {LIVE_REDDIT_QUERY!r} returned no results", raw)
-    return "ego-browser answered; one Reddit search page read (1 page load in Ego)", raw
+    return label + "; one Reddit search page read (1 page load)", raw
+
+
+def _probe_ego(ctx, attempts, raw):
+    started = time.monotonic()
+    try:
+        result = (ctx.runner or proc.run)(["ego-browser", "nodejs", "-e", REDDIT_PROBE], REDDIT_PROBE_TIMEOUT)
+    except proc.Missing:
+        attempts.append(env.attempt(rc.BACKEND, "config"))
+        raise _Failed("config", "ego-browser not found; install Ego Lite and keep it running", raw) from None
+    except proc.Timeout:
+        attempts.append(env.attempt(rc.BACKEND, "timeout", ms=env.elapsed_ms(started)))
+        raise _Failed("timeout", f"ego-browser did not answer within {REDDIT_PROBE_TIMEOUT} s; "
+                                 "is Ego Lite running?", raw) from None
+    if result.code != 0 or rc.result_line(result, "RSRC_REDDIT_OK") is None:
+        attempts.append(env.attempt(rc.BACKEND, "upstream_error", ms=env.elapsed_ms(started)))
+        tail = rc.output_tail(result, "RSRC_REDDIT_OK")
+        what = f"ego-browser exited with code {result.code}" if result.code else "ego-browser printed no answer"
+        raise _Failed("upstream_error", what + (f": {tail}" if tail else "") + "; is Ego Lite running?", raw)
+    attempts.append(env.attempt(rc.BACKEND, "ok", ms=env.elapsed_ms(started)))
 
 
 # --- hn ----------------------------------------------------------------------------

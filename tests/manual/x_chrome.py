@@ -118,8 +118,8 @@ def main():
                   doc["error"] or doc["meta"]["notes"])
             if messages:
                 replies = [json.loads(m) for m in messages]
-                assert replies[-1]["result"] == {"success": True}
-                target = next(obj["result"]["targetId"] for obj in replies if "targetId" in obj.get("result", {}))
+                target = next(obj["params"]["targetInfo"]["targetId"] for obj in replies
+                              if obj.get("method") == "Target.attachedToTarget")
                 endpoint, _ = auth.chrome_settings(environ)
                 with closing(chrome.WebSocket(chrome.discover(endpoint))) as ws:
                     for seq in range(20):
@@ -158,7 +158,7 @@ def main():
                      ["x", "search", "parser", "--top", "--limit", "1"],
                      ["x", "search", "from:kylelittle", "--limit", "1"],
                      ["x", "timeline", "sama", "--limit", "2"]]:
-            # Bypass the launch tracker: it owns Chrome processes only.
+            # The CLI owns its tab and does not shut down the fixture browser.
             with popen([binary, *argv], env=child_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                        text=True) as proc:
                 stdout, stderr = proc.communicate(timeout=30)

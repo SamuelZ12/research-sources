@@ -5,9 +5,12 @@ import http.client
 import json
 import os
 import re
+import select
 import signal
 import socket
 import struct
+import subprocess
+import sys
 import threading
 import time
 from contextlib import ExitStack, contextmanager
@@ -179,18 +182,27 @@ class Tab:
         self.sequence = 0
         self.session = None
 
+    def connect(self):
+        self.address = discover(self.endpoint)
+        self.ws = WebSocket(self.address)
+        self.stack.callback(self.ws.close)
+
+    def create(self):
+        version = self.call("Browser.getVersion")
+        if not str(version.get("product", "")).startswith("Chrome/"):
+            raise ChromeError(WRONG_BROWSER)
+        with finish_creation():
+            target = self.call("Target.createTarget", {"url": "about:blank", "background": True})["targetId"]
+            self.stack.callback(self.close_target, target)
+        return target
+
+    def attach(self, target):
+        self.session = self.call("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
+
     def __enter__(self):
         try:
-            self.address = discover(self.endpoint)
-            self.ws = WebSocket(self.address)
-            self.stack.callback(self.ws.close)
-            version = self.call("Browser.getVersion")
-            if not str(version.get("product", "")).startswith("Chrome/"):
-                raise ChromeError(WRONG_BROWSER)
-            with finish_creation():
-                target = self.call("Target.createTarget", {"url": "about:blank", "background": True})["targetId"]
-                self.stack.callback(self.close_target, target)
-            self.session = self.call("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
+            self.connect()
+            self.attach(self.create())
             return self
         except BaseException:
             self.stack.close()
@@ -213,13 +225,18 @@ class Tab:
     def __exit__(self, *args):
         self.stack.close()
 
-    def call(self, method, params=None):
+    def start_call(self, method, params=None):
         self.sequence += 1
         request = {"id": self.sequence, "method": method, "params": params or {}}
         if self.session:
             request["sessionId"] = self.session
         try:
             self.ws.send(json.dumps(request).encode())
+        except OSError:
+            raise ChromeError("Chrome did not send the debugging command.") from None
+
+    def finish_call(self):
+        try:
             deadline = time.monotonic() + 30
             for _ in range(128):
                 remaining = deadline - time.monotonic()
@@ -235,10 +252,23 @@ class Tab:
             pass
         raise ChromeError("Chrome did not complete the debugging command.")
 
-    def navigate(self, url):
-        answer = self.call("Page.navigate", {"url": url})
-        if "errorText" in answer:
+    def call(self, method, params=None):
+        self.start_call(method, params)
+        return self.finish_call()
+
+    def start_navigation(self, url):
+        self.start_call("Page.navigate", {"url": url})
+
+    def navigation_pending(self):
+        return not select.select([self.ws.sock], [], [], 0)[0]
+
+    def finish_navigation(self):
+        if "errorText" in self.finish_call():
             raise ChromeError("Chrome could not load the requested page.")
+
+    def navigate(self, url):
+        self.start_navigation(url)
+        self.finish_navigation()
         for _ in range(100):
             if self.evaluate("document.readyState === 'complete' && location.href !== 'about:blank'"):
                 return
@@ -251,3 +281,59 @@ class Tab:
         if "exceptionDetails" in result or "value" not in result.get("result", {}):
             raise ChromeError("Chrome could not read the requested page.")
         return result["result"]["value"]
+
+
+class OwnedTab(Tab):
+    """A tab whose lifetime follows a pipe held by the CLI, including after SIGKILL."""
+
+    def __enter__(self):
+        try:
+            # Check reachability here to preserve the error from discovery. The owner creates
+            # the target so a CLI death between createTarget and its reply cannot orphan it.
+            self.connect()
+            with finish_creation():
+                owner = subprocess.Popen(
+                    [sys.executable, "-m", "rsrc.chrome", self.endpoint],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+                self.stack.callback(self.release, owner)
+            target = owner.stdout.readline(129).decode("ascii").strip()
+            if not re.fullmatch(r"[a-fA-F0-9]{32}", target):
+                raise ChromeError("Chrome could not create the command tab.")
+            self.attach(target)
+            return self
+        except BaseException:
+            try:
+                self.stack.close()
+            except ChromeError:
+                pass
+            raise
+
+    @staticmethod
+    def release(owner):
+        owner.stdin.close()
+        owner.stdout.close()
+        if owner.wait() != 0:
+            raise ChromeError("Chrome did not confirm that the command tab closed.")
+
+
+def own_target(endpoint):
+    browser = Tab(endpoint)
+    try:
+        with browser.stack:
+            browser.connect()
+            target = browser.create()
+            try:
+                print(target, flush=True)
+                sys.stdin.buffer.read(1)
+            except BrokenPipeError:
+                # The CLI died before it could receive the target ID.
+                pass
+    except (ChromeError, OSError):
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(own_target(sys.argv[1]))

@@ -96,7 +96,7 @@ def programs(tmp_path: Path, *names: str) -> str:
 @pytest.fixture
 def environ(tmp_path):
     return {"RSRC_X_ENV": str(cookie_file(tmp_path)), "XDG_CACHE_HOME": str(tmp_path / "cache"),
-            "PATH": programs(tmp_path, "yt-dlp", "deno", "vidscribe")}
+            "PATH": programs(tmp_path, "yt-dlp", "deno", "vidscribe", "ego-browser")}
 
 
 @pytest.fixture
@@ -281,7 +281,7 @@ def test_live_x_unresolvable_post_fails_with_the_read_failure_code(rsrc, environ
 def test_missing_cookies_leave_x_ok_and_name_the_unavailable_backend(rsrc, tmp_path):
     # x search defaults to FxTwitter (no login); only `--backend x-graphql` needs the cookies.
     environ = {"RSRC_X_ENV": str(tmp_path / "absent"), "XDG_CACHE_HOME": str(tmp_path / "cache"),
-               "PATH": programs(tmp_path, "yt-dlp", "deno")}
+               "PATH": programs(tmp_path, "yt-dlp", "deno", "ego-browser")}
     code, out = rsrc([], environ=environ, runner=healthy_runner(),
                      transport=FakeTransport((200, HN_FRONT_PAGE), (200, POLYMARKET_PAGE), (200, BLUESKY_PAGE), PH_RESPONSE, (200, APPLE_APP), (200, b'{"jobs":[]}'), (200, LINKEDIN_POST)))
 
@@ -405,7 +405,7 @@ def test_live_reddit_loads_one_search_page_after_the_local_probe(rsrc, environ):
     [item] = out["items"]
     assert code == 0 and out["meta"]["sources"] == {"reddit": "ok"} and out["input"]["live_reddit"] is True
     assert len(runner.argvs) == 2 and "reddit.com/search/" in runner.argvs[1][3]
-    assert item["raw"] == {"ego_browser": "ok", "live": {"query": "python", "posts": 1}}
+    assert item["raw"] == {"backend": "ego-browser", "ego_browser": "ok", "live": {"query": "python", "posts": 1}}
     assert "1 page load" in item["text"]
     assert [(a["backend"], a["outcome"]) for a in out["meta"]["attempts"]] == [("ego-browser", "ok")] * 2
 

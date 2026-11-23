@@ -156,3 +156,113 @@ def test_cleanup_after_original_socket_fails(monkeypatch):
     tab.close_target("owned")
     assert [c.args for c in calls.call_args_list] == [("Target.closeTarget", {"targetId": "owned"})] * 2
     second.close.assert_called_once()
+
+
+@pytest.fixture
+def target_server():
+    """Offline loopback endpoint implementing just the command tab's CDP methods."""
+    import base64
+    import hashlib
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    target = "1" * 32
+    state = Mock()
+    state.created = threading.Event()
+    state.can_reply = threading.Event()
+    state.closed = threading.Event()
+    state.methods = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_GET(self):
+            if self.path == "/json/version":
+                result = json.dumps({"Browser": "Chrome/158",
+                    "webSocketDebuggerUrl": f"ws://127.0.0.1:{self.server.server_port}/devtools/browser/test"}).encode()
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(result)
+                return
+
+            key = self.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+            self.send_response(101)
+            self.send_header("Upgrade", "websocket")
+            self.send_header("Connection", "Upgrade")
+            self.send_header("Sec-WebSocket-Accept", base64.b64encode(hashlib.sha1(key.encode()).digest()).decode())
+            self.end_headers()
+
+            while header := self.rfile.read(2):
+                assert header[0] == 129 and header[1] & 128
+                length = header[1] & 127
+                if length == 126:
+                    length = int.from_bytes(self.rfile.read(2), "big")
+                mask = self.rfile.read(4)
+                request = json.loads(bytes(byte ^ mask[i % 4] for i, byte in enumerate(self.rfile.read(length))))
+                method = request["method"]
+                state.methods.append(method)
+                if method == "Browser.getVersion":
+                    result = {"product": "Chrome/158"}
+                elif method == "Target.createTarget":
+                    state.created.set()
+                    assert state.can_reply.wait(5)
+                    result = {"targetId": target}
+                elif method == "Target.attachToTarget":
+                    assert request["params"]["targetId"] == target
+                    result = {"sessionId": "session"}
+                else:
+                    assert method == "Target.closeTarget" and request["params"]["targetId"] == target
+                    result = {"success": True}
+                    state.closed.set()
+                response = json.dumps({"id": request["id"], "result": result}).encode()
+                assert len(response) < 126
+                self.wfile.write(bytes((129, len(response))) + response)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}", state
+        finally:
+            state.can_reply.set()
+            server.shutdown()
+            thread.join()
+
+
+@pytest.mark.parametrize("signame", [None, "SIGINT", "SIGTERM", "SIGKILL", "SIGKILL_DURING_CREATE"])
+def test_owned_tab_closes_when_cli_exits(target_server, signame):
+    import os
+    import signal
+    import subprocess
+    import sys
+
+    endpoint, state = target_server
+    pause_create = signame == "SIGKILL_DURING_CREATE"
+    if not pause_create:
+        state.can_reply.set()
+    code = ("import sys, time\n"
+            "from rsrc.chrome import OwnedTab\n"
+            "with OwnedTab(sys.argv[1]):\n"
+            "    print('ready', flush=True)\n"
+            "    if sys.argv[2]: time.sleep(30)\n")
+    child = subprocess.Popen([sys.executable, "-c", code, endpoint, signame or ""],
+                             start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        assert state.created.wait(5)
+        if signame and not pause_create:
+            assert child.stdout.readline() == b"ready\n"
+        if signame:
+            os.killpg(child.pid, signal.SIGKILL if pause_create else getattr(signal, signame))
+        state.can_reply.set()
+        child.communicate(timeout=5)
+        assert bool(child.returncode) == bool(signame)
+        assert state.closed.wait(5), "the CLI's Chrome target survived process exit"
+        expected = ["Browser.getVersion", "Target.createTarget"]
+        if not pause_create:
+            expected.append("Target.attachToTarget")
+        assert state.methods == [*expected, "Target.closeTarget"]
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.communicate(timeout=5)

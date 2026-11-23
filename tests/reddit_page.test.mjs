@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 
-const source = readFileSync(new URL("../src/rsrc/channels/reddit_page.js", import.meta.url), "utf8");
+const dom = readFileSync(new URL("../src/rsrc/channels/reddit_dom.js", import.meta.url), "utf8");
+const source = dom + readFileSync(new URL("../src/rsrc/channels/reddit_page.js", import.meta.url), "utf8");
 const states = JSON.parse(readFileSync(new URL("./fixtures/reddit_read_states.json", import.meta.url)));
 
 test("wait for the post or the rendered 404 document", async () => {

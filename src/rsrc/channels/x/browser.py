@@ -155,7 +155,7 @@ class ChromeSearcher(Searcher):
                 endpoint, started = connection.resolve(self.environ)
                 if started:
                     self.notes.append(connection.STARTED)
-                self.tab = chrome.Tab(endpoint).__enter__()
+                self.tab = chrome.OwnedTab(endpoint).__enter__()
             except chrome.ChromeError as e:
                 raise CookieError(str(e)) from None
             except OSError:

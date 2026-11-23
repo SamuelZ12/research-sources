@@ -37,7 +37,7 @@ def test_page_failure_stops_default_backend(run_x, monkeypatch, action, fault):
     tab.evaluate.return_value = {"error": fault, "requests": 1, "dispatched": False}
     factory = MagicMock()
     factory.return_value.__enter__.return_value = tab
-    monkeypatch.setattr(chrome, "Tab", factory)
+    monkeypatch.setattr(chrome, "OwnedTab", factory)
     code, doc, _ = run_x([action, "sama"], None)
     assert code and doc["error"] == {"code": fault, "message": browser.ChromeSearcher.messages[fault]}
     assert not doc["ok"] and doc["backend"] == "x-chrome"
@@ -100,7 +100,7 @@ def test_interrupted_search_closes_tab(run_x, monkeypatch):
     tab.evaluate.side_effect = KeyboardInterrupt
     manager = MagicMock()
     manager.__enter__.return_value = tab
-    monkeypatch.setattr(chrome, "Tab", lambda _: manager)
+    monkeypatch.setattr(chrome, "OwnedTab", lambda _: manager)
     with pytest.raises(KeyboardInterrupt):
         run_x(["search", "news"], None)
     tab.__exit__.assert_called_once()

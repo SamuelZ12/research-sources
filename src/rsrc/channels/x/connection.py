@@ -1,4 +1,4 @@
-"""Select the local Chrome instance used by X commands."""
+"""Select the local Chrome instance shared by the browser-backed commands."""
 import json
 import os
 import shutil
@@ -48,18 +48,18 @@ def profile_path(environ):
     return Path(environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "rsrc/chrome-profile"
 
 
-def managed_browser(environ, signin=False):
+def managed_browser(environ, signin=False, *, signin_url=None, setup="x connect"):
     profile = profile_path(environ)
     endpoint = active(profile)
     if endpoint and not signin:
         return endpoint, False
     binary = executable()
     if not binary:
-        raise CookieError("Google Chrome is not installed. Install Google Chrome, then run rsrc x connect.")
+        raise CookieError(f"Google Chrome is not installed. Install Google Chrome, then run rsrc {setup}.")
     profile.mkdir(mode=0o700, parents=True, exist_ok=True)
     args = [binary, f"--user-data-dir={profile.absolute()}", "--remote-debugging-address=127.0.0.1",
             "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
-            ORIGIN if signin else "about:blank"]
+            (signin_url or ORIGIN) if signin else "about:blank"]
     subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      start_new_session=True)
     for _ in range(100):
