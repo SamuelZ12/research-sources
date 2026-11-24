@@ -22,6 +22,18 @@ from rsrc.http import HttpError
 MAX_MESSAGE = 8 * 1024 * 1024
 UNREACHABLE = "Cannot reach Chrome. Start Chrome and check the debugging address."
 WRONG_BROWSER = "The endpoint did not report a Chrome debugging browser."
+# Chrome's own remote-debugging switch (chrome://inspect/#remote-debugging, Chrome 144+) serves only
+# the browser WebSocket, with no HTTP discovery page, and asks the user to allow each connection.
+CONSENT_WAIT = 60
+
+
+def direct(endpoint):
+    """True for a browser WebSocket address, which is used as given."""
+    return isinstance(endpoint, str) and endpoint.startswith("ws://")
+
+
+def endpoint_address(endpoint):
+    return address(endpoint, "ws" if direct(endpoint) else "http")
 
 
 class ChromeError(HttpError):
@@ -47,6 +59,8 @@ def host(parts):
 
 
 def discover(endpoint):
+    if direct(endpoint):
+        return address(endpoint, "ws")
     parts = address(endpoint, "http")
     conn = http.client.HTTPConnection(host(parts), parts.port, timeout=3)
     try:
@@ -69,9 +83,10 @@ def discover(endpoint):
 
 
 class WebSocket:
-    def __init__(self, parts):
+    def __init__(self, parts, wait=10):
         try:
             self.sock = socket.create_connection((host(parts), parts.port), timeout=10)
+            self.sock.settimeout(wait)
         except OSError:
             raise ChromeError(UNREACHABLE) from None
         self.reader = self.sock.makefile("rb")
@@ -184,11 +199,16 @@ class Tab:
 
     def connect(self):
         self.address = discover(self.endpoint)
-        self.ws = WebSocket(self.address)
+        # Chrome holds a direct connection until the user allows it.
+        self.ws = WebSocket(self.address, CONSENT_WAIT) if direct(self.endpoint) else WebSocket(self.address)
         self.stack.callback(self.ws.close)
 
     def create(self):
-        version = self.call("Browser.getVersion")
+        if direct(self.endpoint):
+            self.start_call("Browser.getVersion")
+            version = self.finish_call(CONSENT_WAIT)
+        else:
+            version = self.call("Browser.getVersion")
         if not str(version.get("product", "")).startswith("Chrome/"):
             raise ChromeError(WRONG_BROWSER)
         with finish_creation():
@@ -235,9 +255,9 @@ class Tab:
         except OSError:
             raise ChromeError("Chrome did not send the debugging command.") from None
 
-    def finish_call(self):
+    def finish_call(self, wait=30):
         try:
-            deadline = time.monotonic() + 30
+            deadline = time.monotonic() + wait
             for _ in range(128):
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
@@ -287,6 +307,9 @@ class OwnedTab(Tab):
     """A tab whose lifetime follows a pipe held by the CLI, including after SIGKILL."""
 
     def __enter__(self):
+        if direct(self.endpoint):
+            # One connection, so the user approves once per command. A kill can leave this tab open.
+            return super().__enter__()
         try:
             # Check reachability here to preserve the error from discovery. The owner creates
             # the target so a CLI death between createTarget and its reply cannot orphan it.

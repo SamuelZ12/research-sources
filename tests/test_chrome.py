@@ -266,3 +266,23 @@ def test_owned_tab_closes_when_cli_exits(target_server, signame):
         if child.poll() is None:
             child.kill()
             child.communicate(timeout=5)
+
+
+def test_browser_websocket_endpoint_is_used_without_http_discovery(target_server, monkeypatch):
+    endpoint, state = target_server
+    state.can_reply.set()
+    direct = endpoint.replace("http://", "ws://") + "/devtools/browser/test"
+    monkeypatch.setattr(chrome.http.client, "HTTPConnection", Mock(side_effect=AssertionError("no HTTP discovery")))
+    assert chrome.discover(direct).path == "/devtools/browser/test"
+    with chrome.OwnedTab(direct) as tab:
+        assert tab.session == "session"
+    assert state.closed.wait(5)
+    # One connection: the user approves once per command.
+    assert state.methods == ["Browser.getVersion", "Target.createTarget", "Target.attachToTarget", "Target.closeTarget"]
+
+
+@pytest.mark.parametrize("endpoint", ["ws://example.com:9222/devtools/browser", "ws://127.0.0.1/devtools/browser",
+    "ws://127.0.0.1:9222/", "ws://127.0.0.1:9222/devtools/page/1", "ws://u@127.0.0.1:9222/devtools/browser"])
+def test_browser_websocket_endpoint_rules(endpoint):
+    with pytest.raises(chrome.ChromeError, match="loopback endpoint with an explicit port"):
+        chrome.endpoint_address(endpoint)

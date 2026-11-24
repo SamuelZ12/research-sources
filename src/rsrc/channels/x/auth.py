@@ -61,7 +61,7 @@ def chrome_settings(environ):
         if doc["backend"] == "x-chrome":
             for key in ("managed_endpoint", "endpoint"):
                 if set(doc) == {"backend", key} and isinstance(doc[key], str):
-                    chrome.address(doc[key], "http")
+                    chrome.endpoint_address(doc[key])
                     return doc[key], key == "managed_endpoint"
     except FileNotFoundError:
         return None
