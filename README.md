@@ -49,6 +49,23 @@ Without Node.js, copy the `skills/research-sources` folder into the folder your 
 
 Each command starts with `rsrc`, and `--help` lists its flags. On a Mac with Homebrew, `brew install yt-dlp deno` covers YouTube. X and Reddit commands can act as your own account, so keep their volume low. The [source reference](docs/sources.md) has the full syntax and what each source returns and omits.
 
+## How it works
+
+`rsrc` has no scraper farm, proxy or API key. Each command either asks a public service or loads a page in your own browser.
+
+| Source | Where the data comes from | Uses your account |
+|---|---|---|
+| X posts, threads, replies | [FxTwitter](https://github.com/FxEmbed/FxEmbed), a public service that serves X posts as JSON | No |
+| X search, X timeline | X itself, as the account signed in to Ego Lite, a cookie pair or Chrome. A timeline falls back to FxTwitter when no session is set up | Yes |
+| Reddit search, live threads | reddit.com pages loaded in a background tab of Ego Lite | Yes, if Ego Lite is signed in to Reddit |
+| Reddit threads without Ego Lite | The public [Arctic Shift](https://github.com/ArthurHeitmann/arctic_shift) archive. No request goes to Reddit | No |
+| Hacker News | The public Algolia HN API | No |
+| YouTube | `yt-dlp` on your machine | No |
+| LinkedIn | One HTTPS request for the public post page, with no cookies | No |
+| App Store | Apple's public storefront and review feed | No |
+
+**Can it get my account limited or banned?** Only the rows marked "Yes" touch an account, and there the risk is real: X and Reddit restrict automated access, and they see those requests as you. `rsrc` keeps the volume small. A search is capped at 25 requests and a timeline at five. On a rate limit, a login wall or a verification page it stops with an error and does not retry or switch routes. If you would rather not take the risk, use only the commands that need no account.
+
 ## Output
 
 Every command prints one JSON object with the same fields on stdout, on success and on failure. Exit `0` means at least one item, and `66` means none. Exit `2` means bad arguments or setup. Exit `1` means a runtime failure with a code such as `rate_limited`, `blocked` or `not_found`. The [output reference](docs/output.md) has the full shape and every error code.
