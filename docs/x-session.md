@@ -1,8 +1,27 @@
-# X with your own session
+# X search and timeline backends
 
-X post reads and replies use public sources and need no login. Search and timeline can run as your own X account through one of three backends: the X account signed in to Ego Lite (`x-browser`), a cookie pair (`x-graphql`), or Google Chrome (`x-chrome`, experimental).
+X post reads, threads and replies use public sources and need no login. Search and timeline can run through an optional third-party API ([Xquik](https://xquik.com), `xquik`, no X account needed) or as your own X account through one of three backends: the X account signed in to Ego Lite (`x-browser`), a cookie pair (`x-graphql`), or Google Chrome (`x-chrome`, experimental).
 
-All signed-in X backends act as your X account, including on timelines. Keep account volume low.
+All signed-in X backends act as your X account, including on timelines. Keep account volume low. `xquik` sends only your `XQUIK_API_KEY` to `xquik.com` and does not touch your X account.
+
+## Xquik API (no X account)
+
+[Xquik](https://xquik.com) is a paid, credit-based read-only X API. It runs `x search` and `x timeline` without X cookies or a browser session.
+
+Create an API key at [dashboard.xquik.com/en/api-keys](https://dashboard.xquik.com/en/api-keys), then set `XQUIK_API_KEY` in the environment or in `~/.config/rsrc/x.env` (mode 600):
+
+```sh
+mkdir -p ~/.config/rsrc
+install -m 600 /dev/null ~/.config/rsrc/x.env
+```
+
+Open the file in an editor and add `XQUIK_API_KEY=…`.
+
+- The `XQUIK_API_KEY` environment variable wins over the file. `RSRC_X_ENV` names another file.
+- The file must be mode 600 or stricter, or the command stops with `config`.
+- Without a saved Chrome connection or `RSRC_X_SEARCH`, configuring `XQUIK_API_KEY` selects `xquik` automatically for `x search` and `x timeline`.
+- API key values never appear in output, error messages or files `rsrc` writes, and requests carrying `x-api-key` never follow redirects.
+- HTTP `401` returns `auth_failed`. HTTP `402` (credits required) and `403` (protected account or key restriction) return `blocked`. HTTP `404` on `x timeline` returns `not_found`. HTTP `429` returns `rate_limited` and stops without retrying or falling back.
 
 ## Ego Lite
 
@@ -10,7 +29,7 @@ To use the X account already signed in to [Ego Lite](https://lite.ego.app/), run
 
 ## Cookie pair
 
-Without a saved Chrome connection, search and timeline use the configured cookie pair (`x-graphql`) by default, or FxTwitter if neither cookie is set. A partial pair is a configuration error.
+Without a saved Chrome connection or `XQUIK_API_KEY`, search and timeline use the configured cookie pair (`x-graphql`) by default, or FxTwitter if neither is set. A partial cookie pair is a configuration error.
 
 Create the cookie file with mode 600 if it does not exist:
 
@@ -48,11 +67,14 @@ Set `RSRC_X_SEARCH` in the environment or in `~/.config/rsrc/x.env` to choose th
 | Search order | When to use it |
 |---|---|
 | `fxtwitter` | You want to search without logging in. FxTwitter's search is currently unavailable, so today this order fails with `upstream_error`. |
+| `xquik` | Search and read timelines through Xquik using `XQUIK_API_KEY`, without using your X account. |
+| `fxtwitter,xquik` | Prefer public FxTwitter search and fall back to Xquik only on upstream or network errors. |
+| `xquik,fxtwitter` | Search through Xquik first, with FxTwitter second on upstream or network errors. |
 | `x-graphql,fxtwitter` | You want every search to start from your logged-in X account, with FxTwitter second. |
 | `fxtwitter,x-graphql` | You prefer public search and want to use your account only if FxTwitter has an upstream or network error. |
 | `x-graphql` | Search directly with the configured cookie pair. |
 | `x-chrome` | Use Google Chrome after `rsrc x connect`. |
 | `x-browser` | Use the X account signed in to Ego Lite, without exporting cookies. |
 
-Search tries the next backend only after `upstream_error` or `network_error`, within the same `--max-requests` budget. An empty result, a rate limit, or a cookie error ends the search. `meta.attempts` lists the backends that made requests in order. The result comes from the last backend that ran, unless it also failed with one of those two codes: then the first backend's error and posts are kept. `meta.notes` has the error of each other backend that ran. Pass `--backend fxtwitter` or `--backend x-graphql` to use only that backend for one search.
+Search tries the next backend only after `upstream_error` or `network_error`, within the same `--max-requests` budget. An empty result, a rate limit, an auth or credit error, or a config error ends the search. `meta.attempts` lists the backends that made requests in order. The result comes from the last backend that ran, unless it also failed with one of those two codes: then the first backend's error and posts are kept. `meta.notes` has the error of each other backend that ran. Pass `--backend fxtwitter`, `--backend xquik` or `--backend x-graphql` to use only that backend for one search.
 

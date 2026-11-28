@@ -1,8 +1,8 @@
 # X
 
-`x read`, `x thread`, `x replies` and `x timeline` work without a login. `x search` needs the user's own X session while FxTwitter's public search is down.
+`x read`, `x thread`, `x replies` and `x timeline` work without a login. `x search` needs `XQUIK_API_KEY` (`xquik`) or the user's own X session while FxTwitter's public search is down.
 
-X posts identify their source as `fxtwitter`, `x-graphql`, `x-browser`, `x-chrome` or `syndication`. Signed-in results expand links when X provides a destination. Syndication reads expose only likes, and they cut long posts short: then `raw.text_truncated` is true and `meta.notes` says so. Say so when you quote one, or rerun later for the full text. When both public sources confirm a missing post, the read returns `not_found`. An ID dated more than a day in the future returns `not_found` without a request.
+X posts identify their source as `fxtwitter`, `xquik`, `x-graphql`, `x-browser`, `x-chrome` or `syndication`. Xquik and signed-in results expand links when X provides a destination. Syndication reads expose only likes, and they cut long posts short: then `raw.text_truncated` is true and `meta.notes` says so. Say so when you quote one, or rerun later for the full text. When both public sources confirm a missing post, the read returns `not_found`. An ID dated more than a day in the future returns `not_found` without a request.
 
 ## One post or article
 
@@ -49,9 +49,9 @@ Read `backend`, `meta.attempts` and `meta.notes` to see what answered or failed.
 If `x search` or `x timeline` stops at its request cap, the CLI puts a `warning` before `items` and prints it on stderr. Report that the results are partial and give the returned post count, even if `ok` is true. Zero posts on a capped run does not establish that none matched. A limit is a maximum, not a count of all matches.
 
 - With a Chrome connection, `x search` and `x timeline` use `x-chrome`.
-- Without a Chrome connection or a search order, a configured cookie pair selects `x-graphql`. With neither cookie, search uses public `fxtwitter`. A partial pair is `config`.
+- Without a Chrome connection or a search order, a configured `XQUIK_API_KEY` selects `xquik` (paid read-only API, no X account). Otherwise, a configured cookie pair selects `x-graphql`, and with neither set, search uses public `fxtwitter`. A partial cookie pair is `config`.
 - When public search fails and the user has X signed in to Ego Lite, use `rsrc x search --backend x-browser "Claude Code" --limit 10`. It searches inside that browser without exporting cookies. It needs at least two requests and runs one browser X command at a time. `RSRC_X_SEARCH=x-browser` makes it the default. Select it alone.
-- Otherwise `RSRC_X_SEARCH` can order FxTwitter and x-graphql. Only upstream and network errors permit fallback, within the shared request cap.
+- Otherwise `RSRC_X_SEARCH` can order `fxtwitter`, `xquik` and `x-graphql`. Only upstream and network errors permit fallback, within the shared request cap.
 
 The Google Chrome route is experimental, because X can refuse a first sign-in in the dedicated window. Suggest it only when the user has no Ego Lite and no cookie pair. To set it up, the user runs `rsrc x connect` and signs in to X in the dedicated window. `rsrc x search` and `rsrc x timeline` then reopen the dedicated browser if needed. For an existing debugging Chrome, the user connects with `rsrc x connect --cdp http://127.0.0.1:PORT`. `rsrc check x` checks the local endpoint without trying an X login.
 
@@ -78,6 +78,7 @@ Give dates only through `--since` and `--until` (YYYY-MM-DD, UTC). `--until` is 
 
 ## Errors on X
 
-- `auth_failed`: for `x-graphql`, ask the user to refresh the cookie pair. For `x-browser`, ask the user to check the signed-in X session in Ego Lite. For `x-chrome`, ask the user to check it in the connected Chrome profile.
+- `auth_failed`: for `xquik`, ask the user to check `XQUIK_API_KEY`. For `x-graphql`, ask the user to refresh the cookie pair. For `x-browser`, ask the user to check the signed-in X session in Ego Lite. For `x-chrome`, ask the user to check it in the connected Chrome profile.
+- `blocked` on `xquik`: for HTTP 402 (credits required) or an API key restriction, stop `xquik` and tell the user the printed fix. For a protected account on `x timeline`, report that the account is protected.
 - `upstream_error` or `network_error` on `x search`: after the one rerun, try the other backend with `--backend` only if it is absent from `meta.attempts`. If every SearchTimeline query ID was rejected, stop using that backend and pass the user the printed fix.
 - `config` that says another browser X command is running: wait for it to finish and rerun.

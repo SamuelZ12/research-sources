@@ -83,7 +83,7 @@ def urllib_transport(method, url, headers, body):
 
 def _urllib_response(method, url, headers, body):
     headers = headers or {}
-    opener = _no_redirects if any(k.lower() == "cookie" for k in headers) else _follow_redirects
+    opener = _no_redirects if any(k.lower() in ("cookie", "x-api-key") for k in headers) else _follow_redirects
     return _open(opener, method, url, headers, body)
 
 
@@ -246,7 +246,7 @@ class Client:
         except (OSError, http.client.HTTPException) as e:
             reason = str(getattr(e, "reason", None) or e)
             for key, value in (headers or {}).items():
-                if key.lower() == "authorization" and any(part in reason for part in value.split()[1:] or [value]):
+                if key.lower() in ("authorization", "x-api-key") and any(part in reason for part in value.split()[1:] or [value]):
                     reason = "authenticated request failed"
             raise NetworkError(f"{urlsplit(url).netloc}: network error: {reason}") from None
         finally:

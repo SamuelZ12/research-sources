@@ -1,0 +1,152 @@
+{
+  "tweets": [
+    {
+      "id": "2115884941993283956",
+      "text": "Testing Letta Code on a real repo &amp; comparing notes https://t.co/abc123def https://t.co/vid456ghi",
+      "type": "tweet",
+      "createdAt": "2026-11-04T12:30:00Z",
+      "url": "https://x.com/alice/status/2115884941993283956",
+      "lang": "en",
+      "isReply": false,
+      "isQuoteStatus": true,
+      "isRetweet": false,
+      "conversationId": "2115884941993283956",
+      "likeCount": 42,
+      "retweetCount": 7,
+      "replyCount": 5,
+      "quoteCount": 2,
+      "viewCount": 1850,
+      "bookmarkCount": 11,
+      "entities": {
+        "urls": [
+          {
+            "url": "https://t.co/abc123def",
+            "expanded_url": "https://example.com/letta-notes",
+            "display_url": "example.com/letta-notes"
+          }
+        ]
+      },
+      "media": [
+        {
+          "type": "video",
+          "url": "https://t.co/vid456ghi",
+          "expandedUrl": "https://x.com/alice/status/2115884941993283956/video/1",
+          "mediaUrl": "https://pbs.twimg.com/amplify_video_thumb/2115884803920973824/img/thumb.jpg",
+          "durationMillis": 63600,
+          "videoVariants": [
+            {
+              "contentType": "application/x-mpegURL",
+              "url": "https://video.twimg.com/amplify_video/2115884803920973824/pl/master.m3u8"
+            },
+            {
+              "bitrate": 832000,
+              "contentType": "video/mp4",
+              "url": "https://video.twimg.com/amplify_video/2115884803920973824/vid/avc1/640x360/low.mp4"
+            },
+            {
+              "bitrate": 2176000,
+              "contentType": "video/mp4",
+              "url": "https://video.twimg.com/amplify_video/2115884803920973824/vid/avc1/1920x1080/high.mp4"
+            }
+          ]
+        }
+      ],
+      "quoted_tweet": {
+        "id": "2115800000000000001",
+        "text": "Original release announcement https://t.co/qpic111",
+        "createdAt": "2026-11-04T08:00:00Z",
+        "author": {
+          "id": "2001",
+          "username": "bob",
+          "name": "Bob"
+        },
+        "media": [
+          {
+            "type": "photo",
+            "url": "https://t.co/qpic111",
+            "expandedUrl": "https://x.com/bob/status/2115800000000000001/photo/1",
+            "mediaUrl": "https://pbs.twimg.com/media/quoted_photo.png"
+          }
+        ],
+        "card": {
+          "name": "poll2choice_text_only",
+          "bindingValues": {
+            "choice1_label": "Yes",
+            "choice1_count": "120",
+            "choice2_label": "No",
+            "choice2_count": "80",
+            "counts_are_final": true
+          }
+        }
+      },
+      "author": {
+        "id": "1001",
+        "username": "alice",
+        "name": "Alice Example",
+        "followers": 1200,
+        "following": 300,
+        "verified": false
+      }
+    },
+    {
+      "id": "2115200000000000002",
+      "text": "Short preview text...",
+      "noteTweet": {
+        "text": "Full long-form note tweet with &lt;code&gt; and https://t.co/note999",
+        "entities": {
+          "urls": [
+            {
+              "url": "https://t.co/note999",
+              "expanded_url": "https://example.org/full-post"
+            }
+          ]
+        }
+      },
+      "type": "tweet",
+      "createdAt": "Mon Nov 02 15:00:00 +0000 2026",
+      "url": "https://x.com/carol/status/2115200000000000002",
+      "lang": "en",
+      "isReply": true,
+      "inReplyToId": "2115100000000000000",
+      "conversationId": "2115100000000000000",
+      "likeCount": 15,
+      "retweetCount": 1,
+      "replyCount": 3,
+      "quoteCount": 0,
+      "viewCount": 410,
+      "media": [
+        {
+          "type": "animated_gif",
+          "url": "https://t.co/gif222",
+          "expandedUrl": "https://x.com/carol/status/2115200000000000002/photo/1",
+          "mediaUrl": "https://pbs.twimg.com/tweet_video_thumb/gif222.jpg",
+          "videoVariants": [
+            {
+              "bitrate": 0,
+              "contentType": "video/mp4",
+              "url": "https://video.twimg.com/tweet_video/gif222.mp4"
+            }
+          ]
+        }
+      ],
+      "card": {
+        "name": "poll2choice_text_only",
+        "bindingValues": {
+          "choice1_label": "Option A",
+          "choice1_count": "31",
+          "choice2_label": "Option B",
+          "choice2_count": "19",
+          "end_datetime_utc": "2026-11-03T15:00:00Z",
+          "counts_are_final": true
+        }
+      },
+      "author": {
+        "id": "1002",
+        "username": "carol",
+        "name": "Carol Example"
+      }
+    }
+  ],
+  "has_next_page": true,
+  "next_cursor": "xq_cursor_page_2"
+}

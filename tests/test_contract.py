@@ -69,10 +69,12 @@ def test_x_thread_stops_on_a_rate_limit(run_x):
 
 CAPPED_COMMANDS = {
     ("x", "search"): ["x", "search", "q", "--backend", "fxtwitter"],
+    ("x", "search", "xquik"): ["x", "search", "q", "--backend", "xquik"],
     ("x", "search", "x-graphql"): ["x", "search", "q", "--backend", "x-graphql"],
     ("x", "search", "x-chrome"): ["x", "search", "q", "--backend", "x-chrome"],
     ("x", "timeline", "x-chrome"): ["x", "timeline", "jack", "--backend", "x-chrome"],
     ("x", "timeline"): ["x", "timeline", "jack", "--backend", "fxtwitter"],
+    ("x", "timeline", "xquik"): ["x", "timeline", "jack", "--backend", "xquik"],
     ("x", "timeline", "x-graphql"): ["x", "timeline", "jack", "--backend", "x-graphql"],
     ("appstore", "read"): ["appstore", "read", "874139669"],
 }
@@ -106,8 +108,8 @@ def test_the_cap_never_hides_a_failure(capsys, tmp_path, command, cap, answer):
             raise answer
         return answer
 
-    environ = {"AUTH_TOKEN": "TOKENSENTINEL", "CT0": "CSRFSENTINEL", "XDG_CACHE_HOME": str(tmp_path),
-               "RSRC_X_ENV": str(tmp_path / "missing-env")}
+    environ = {"AUTH_TOKEN": "TOKENSENTINEL", "CT0": "CSRFSENTINEL", "XQUIK_API_KEY": "XQUIKSENTINEL",
+               "XDG_CACHE_HOME": str(tmp_path), "RSRC_X_ENV": str(tmp_path / "missing-env")}
     ctx = cli.Context(environ=environ, transport=transport, runner=no_programs, sleep=lambda s: None)
     cli.main([*CAPPED_COMMANDS[command], "--max-requests", str(cap)], ctx)
     out = json.loads(capsys.readouterr().out)

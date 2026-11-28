@@ -18,7 +18,7 @@ This page has the full command syntax, what each source needs, and what each sou
 
 | Channel | Needs |
 |---|---|
-| `x` | Nothing for public reads. Search with Ego Lite, a cookie pair, or Google Chrome (`rsrc x connect`, experimental) while public search is unavailable |
+| `x` | Nothing for public reads. Search with an optional paid `XQUIK_API_KEY` (`xquik`, no X account), Ego Lite, a cookie pair, or Google Chrome (`rsrc x connect`, experimental) while public search is unavailable |
 | `hn` | Nothing |
 | `youtube` | `yt-dlp`, installed with its `yt-dlp-ejs` scripts (Homebrew's `yt-dlp` has them). `youtube read` and `check youtube` also need `deno` 2.3.0 or newer |
 | `appstore` | Nothing. Apple's public storefront review feed can lag by a day or two |
@@ -37,7 +37,7 @@ A bare `rsrc check` probes the default channels: a public LinkedIn post, HN's fr
 
 ## X
 
-FxTwitter's search has failed since 2026-11-19, and FxTwitter's API specification lists it as "Search posts (unavailable)". Until it returns, `rsrc x search` fails with `upstream_error` unless you search with your own X session. [X with your own session](x-session.md) has the setup. `rsrc x read`, `rsrc x thread`, `rsrc x replies` and `rsrc x timeline` work without a login.
+FxTwitter's search has failed since 2026-11-19, and FxTwitter's API specification lists it as "Search posts (unavailable)". Until it returns, `rsrc x search` fails with `upstream_error` unless you configure Xquik (`XQUIK_API_KEY`) or search with your own X session. [X setup](x-session.md) has the steps. `rsrc x read`, `rsrc x thread`, `rsrc x replies` and `rsrc x timeline` work without a login.
 
 `rsrc x read` accepts a numeric post ID or a status or article URL on x.com or twitter.com. Article URLs use `x.com/HANDLE/article/POST_ID`. When FxTwitter supplies an article, either URL returns the article title and its body as Markdown, with links, images and embedded posts in place. For an `x.com/i/article/ARTICLE_ID` link, pass the post that links to the article instead.
 

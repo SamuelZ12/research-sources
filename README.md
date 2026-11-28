@@ -5,7 +5,7 @@
 - **Finds what web search misses.** In a five-topic test, an agent with an early `rsrc` cited at least four URLs per topic that web search alone did not.
 - **Fast.** Most lookups take under a second. On X and Reddit, `rsrc` was 2 to 12 times faster than Agent-Reach.
 - **Honest.** A login wall, a CAPTCHA page or the wrong post is an error, never a result. `rsrc` had no false success in 264 test runs on its six sources.
-- **Free.** No API keys. Only X search and Reddit search need your own session.
+- **Free by default.** No API keys required. Only X search and Reddit search need your own session, or an optional paid Xquik API key for X search without an X account.
 
 The [measurements](docs/comparisons.md) have the method and limits behind each number.
 
@@ -40,7 +40,7 @@ Without Node.js, copy the `skills/research-sources` folder into the folder your 
 
 | Source | Commands | Extra setup |
 |---|---|---|
-| X | `x read`, `x thread`, `x replies`, `x timeline`, `x search` | [Your own X session](docs/x-session.md), for `x search` only |
+| X | `x read`, `x thread`, `x replies`, `x timeline`, `x search` | [Your own X session or Xquik API key](docs/x-session.md), for `x search` only |
 | Reddit | `reddit read`, `reddit search` | [Ego Lite](https://lite.ego.app/), for search and live threads. Without it, `reddit read` uses the public [Arctic Shift](https://github.com/ArthurHeitmann/arctic_shift) archive |
 | Hacker News | `hn search`, `hn read` | None |
 | YouTube | `youtube search`, `youtube read` (details and transcript) | `yt-dlp`, and `deno` for `youtube read` and `check youtube` |
@@ -51,12 +51,13 @@ Each command starts with `rsrc`, and `--help` lists its flags. On a Mac with Hom
 
 ## How it works
 
-`rsrc` has no scraper farm, proxy or API key. Each command either asks a public service or loads a page in your own browser.
+`rsrc` has no scraper farm, proxy or built-in API key. Each command asks a public service, loads a page in your own browser, or calls an optional user-supplied Xquik API key.
 
 | Source | Where the data comes from | Uses your account |
 |---|---|---|
 | X posts, threads, replies | [FxTwitter](https://github.com/FxEmbed/FxEmbed), a public service that serves X posts as JSON | No |
-| X search, X timeline | X itself, as the account signed in to Ego Lite, a cookie pair or Chrome. A timeline falls back to FxTwitter when no session is set up | Yes |
+| X search, X timeline (with your X session) | X itself, as the account signed in to Ego Lite, a cookie pair or Chrome. A timeline falls back to FxTwitter when no session is set up | Yes |
+| X search, X timeline (with `xquik`) | [Xquik](https://xquik.com), a paid read-only X API using your `XQUIK_API_KEY` | No |
 | Reddit search, live threads | reddit.com pages loaded in a background tab of Ego Lite | Yes, if Ego Lite is signed in to Reddit |
 | Reddit threads without Ego Lite | The public [Arctic Shift](https://github.com/ArthurHeitmann/arctic_shift) archive. No request goes to Reddit | No |
 | Hacker News | The public Algolia HN API | No |

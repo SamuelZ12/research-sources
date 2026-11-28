@@ -2,7 +2,7 @@ import os
 
 import pytest
 
-from rsrc.channels.x.auth import CookieError, load_cookies
+from rsrc.channels.x.auth import CookieError, load_cookies, load_search_order, load_xquik_api_key
 
 
 def write_env(tmp_path, text, mode=0o600):
@@ -120,3 +120,32 @@ def test_undecodable_file_is_a_cookie_error_without_leaking_content(tmp_path):
         load_cookies({}, path)
     assert str(path) in str(exc.value)
     assert "SECRET" not in str(exc.value) and "xff" not in str(exc.value)
+
+
+def test_reads_xquik_api_key_from_file_and_environment(tmp_path):
+    path = write_env(tmp_path, "XQUIK_API_KEY=xq_file_key-1\n")
+    assert load_xquik_api_key({}, path) == "xq_file_key-1"
+    assert load_xquik_api_key({"XQUIK_API_KEY": "xq_env_key_2"}, path) == "xq_env_key_2"
+
+
+def test_xquik_api_key_file_enforces_mode_600_without_leaking_value(tmp_path):
+    path = write_env(tmp_path, "XQUIK_API_KEY=xq_SECRET_KEY\n", mode=0o644)
+    with pytest.raises(CookieError) as exc:
+        load_xquik_api_key({}, path)
+    assert "chmod 600" in str(exc.value) and "SECRET" not in str(exc.value)
+
+
+@pytest.mark.parametrize("bad", ["xq_BAD\nSENTINEL", "xq_BAD SENTINEL", "xq_BAD;SENTINEL"])
+def test_malformed_xquik_api_key_never_leaks_value(bad):
+    with pytest.raises(CookieError) as exc:
+        load_xquik_api_key({"XQUIK_API_KEY": bad}, "/nonexistent")
+    assert "XQUIK_API_KEY" in str(exc.value) and "SENTINEL" not in str(exc.value)
+
+
+def test_search_order_prefers_xquik_when_key_is_configured_and_allows_explicit_orders(tmp_path):
+    path = write_env(tmp_path, "XQUIK_API_KEY=xq_from_file\nAUTH_TOKEN=tok\nCT0=csrf\n")
+    assert load_search_order({"RSRC_X_ENV": str(path)}) == ("xquik",)
+    assert load_search_order({"RSRC_X_ENV": str(path), "RSRC_X_SEARCH": "fxtwitter,xquik"}) == ("fxtwitter", "xquik")
+    assert load_search_order({"RSRC_X_ENV": str(path), "RSRC_X_SEARCH": "xquik,x-graphql"}) == ("xquik", "x-graphql")
+    with pytest.raises(CookieError):
+        load_search_order({"RSRC_X_ENV": str(path), "RSRC_X_SEARCH": "xquik,xquik"})

@@ -13,6 +13,7 @@ from rsrc import chrome
 
 
 KEYS = ("AUTH_TOKEN", "CT0")
+XQUIK_KEY = "XQUIK_API_KEY"
 DEFAULT_PATH = Path("~/.config/rsrc/x.env")
 
 
@@ -21,7 +22,7 @@ class CookieError(Exception):
 
 
 def cookie_file(environ) -> Path:
-    """Where the cookie env file is looked for: $RSRC_X_ENV if set, else ~/.config/rsrc/x.env."""
+    """Where the X credentials env file is looked for: $RSRC_X_ENV if set, else ~/.config/rsrc/x.env."""
     return Path(environ.get("RSRC_X_ENV") or DEFAULT_PATH).expanduser()
 
 
@@ -47,8 +48,25 @@ def load_cookies(environ=os.environ, path=None) -> tuple[str, str]:
     return values["AUTH_TOKEN"], values["CT0"]
 
 
+def load_xquik_api_key(environ=os.environ, path=None) -> str:
+    """Return XQUIK_API_KEY from the environment or the mode-600 env file. Never echoes the value."""
+    path = Path(path).expanduser() if path else cookie_file(environ)
+    value = environ.get(XQUIK_KEY, "").strip()
+    if not value and path.exists():
+        value = _read_env_file(path).get(XQUIK_KEY, "").strip()
+    if not value:
+        raise CookieError(
+            f"missing {XQUIK_KEY}: set it in {path} (KEY=VALUE lines, chmod 600) "
+            "or the environment; create an API key at https://dashboard.xquik.com/en/api-keys"
+        )
+    if not re.fullmatch(r"[0-9A-Za-z_-]+", value):
+        raise CookieError(f"{XQUIK_KEY} has unexpected characters; re-copy the API key")
+    return value
+
+
 FX_BACKEND = "fxtwitter"
-BACKENDS = (FX_BACKEND, "x-graphql", "x-browser", "x-chrome")
+XQUIK_BACKEND = "xquik"
+BACKENDS = (FX_BACKEND, XQUIK_BACKEND, "x-graphql", "x-browser", "x-chrome")
 
 
 def chrome_settings_path(environ):
@@ -72,7 +90,8 @@ def chrome_settings(environ):
 
 def load_search_order(environ) -> tuple[str, ...]:
     """The backends a default `x search` tries, first to last: RSRC_X_SEARCH from the environment,
-    else from the cookie file. With no order, use a configured cookie pair or FxTwitter. A blank value counts as unset, like a cookie.
+    else from the env file. With no order, use connected Chrome, XQUIK_API_KEY, a configured cookie
+    pair, or FxTwitter. A blank value counts as unset, like a cookie.
 
     RSRC_X_FALLBACK (the setting this replaced) is an error rather than ignored: ignoring it would
     silently turn a fallback off.
@@ -87,6 +106,9 @@ def load_search_order(environ) -> tuple[str, ...]:
                           f"(in {path} or the environment)")
     value = override or settings.get("RSRC_X_SEARCH", "").strip()
     if not value:
+        if environ.get(XQUIK_KEY, "").strip() or settings.get(XQUIK_KEY):
+            load_xquik_api_key(environ, path)
+            return (XQUIK_BACKEND,)
         if any(environ.get(k, "").strip() or settings.get(k) for k in KEYS):
             load_cookies(environ, path)
             return ("x-graphql",)
@@ -97,8 +119,8 @@ def load_search_order(environ) -> tuple[str, ...]:
     if "x-browser" in order and len(order) > 1:
         raise CookieError("select x-browser on its own to use your signed-in Ego Lite account")
     if any(backend not in BACKENDS for backend in order) or len(order) != len(set(order)):
-        raise CookieError("RSRC_X_SEARCH accepts x-browser or x-chrome alone, or fxtwitter and x-graphql in order, "
-                          "separated by commas with no duplicates or empty entries")
+        raise CookieError("RSRC_X_SEARCH accepts x-browser or x-chrome alone, or fxtwitter, xquik and x-graphql "
+                          "in order, separated by commas with no duplicates or empty entries")
     return order
 
 

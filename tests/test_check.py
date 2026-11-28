@@ -551,6 +551,52 @@ def test_live_x_session_only_reads_the_public_post(rsrc, environ):
     assert transport.urls == ["https://api.fxtwitter.com/2/status/20"]
 
 
+def test_x_reports_xquik_ready_without_leaking_api_key(rsrc, tmp_path):
+    key = "xq_check_sentinel_value"
+    environ = {"XQUIK_API_KEY": key, "RSRC_X_ENV": str(tmp_path / "absent"),
+               "XDG_CACHE_HOME": str(tmp_path / "cache")}
+    code, out = rsrc(["x"], environ=environ)
+    assert code == 0 and out["meta"]["sources"] == {"x": "ok"}
+    item = out["items"][0]
+    assert item["raw"]["search_order"] == ["xquik"] and item["raw"]["xquik"] == "ready"
+    assert "xquik: XQUIK_API_KEY present (environment)" in item["text"]
+    assert key not in json.dumps(out)
+
+
+def test_x_xquik_first_without_key_is_config(rsrc, tmp_path):
+    environ = {"RSRC_X_SEARCH": "xquik", "RSRC_X_ENV": str(tmp_path / "absent")}
+    code, out = rsrc(["x"], environ=environ)
+    assert code == 2 and out["error"]["code"] == "config" and out["meta"]["sources"] == {"x": "config"}
+    assert "XQUIK_API_KEY" in out["error"]["message"]
+
+
+def test_live_x_dead_fxtwitter_search_with_xquik_fallback_leaves_x_ok_and_sends_no_api_key(rsrc, tmp_path):
+    key = "xq_live_check_sentinel"
+    sent = []
+
+    def transport(method, url, headers, body):
+        sent.append({k.lower(): v for k, v in (headers or {}).items()})
+        return (200, FX_STATUS) if "/status/" in url else (404, b"")
+
+    environ = {"XQUIK_API_KEY": key, "RSRC_X_SEARCH": "fxtwitter,xquik",
+               "RSRC_X_ENV": str(tmp_path / "absent"), "XDG_CACHE_HOME": str(tmp_path / "cache")}
+    code, out = rsrc(["x", "--live-x"], environ=environ, transport=transport)
+    assert code == 0 and out["meta"]["sources"] == {"x": "ok"}
+    assert "so searches fall back to xquik with XQUIK_API_KEY, which this check did not try" in out["items"][0]["text"]
+    assert len(sent) == 2 and all("x-api-key" not in h for h in sent)
+    assert key not in json.dumps(out)
+
+
+def test_live_x_xquik_only_reads_public_post_without_calling_xquik(rsrc, tmp_path):
+    transport = FakeTransport((200, FX_STATUS))
+    environ = {"XQUIK_API_KEY": "xq_live_only", "RSRC_X_ENV": str(tmp_path / "absent"),
+               "XDG_CACHE_HOME": str(tmp_path / "cache")}
+    code, out = rsrc(["x", "--live-x"], environ=environ, transport=transport)
+    assert code == 0 and out["meta"]["sources"] == {"x": "ok"}
+    assert "searches run on xquik with XQUIK_API_KEY, which this check did not try" in out["items"][0]["text"]
+    assert transport.urls == ["https://api.fxtwitter.com/2/status/20"]
+
+
 def test_help_explains_default_live_probes(capsys):
     assert cli.main(["check", "--help"]) == 0
     help_text = " ".join(capsys.readouterr().out.split())

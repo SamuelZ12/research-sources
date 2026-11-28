@@ -90,7 +90,8 @@ def probe_x(ctx, live: bool, attempts: list) -> tuple[str, dict]:
     path = auth.cookie_file(environ)
     raw = {"cookie_file": str(path), "file_exists": path.exists(), "file_mode": None,
            "env_keys": [k for k in auth.KEYS if environ.get(k, "").strip()],
-           "x_graphql": "ready", "query_id_cache": _query_id_cache(environ), "search_order": [], "live": None}
+           "x_graphql": "ready", "xquik": "unavailable", "query_id_cache": _query_id_cache(environ),
+           "search_order": [], "live": None}
     if raw["file_exists"]:
         mode = stat.S_IMODE(path.stat().st_mode)
         raw["file_mode"] = f"{mode:o}"
@@ -116,14 +117,15 @@ def probe_x(ctx, live: bool, attempts: list) -> tuple[str, dict]:
             raise _Failed("config", str(e), raw) from None
     if order[0] == "x-chrome" and not raw["x_chrome"]["configured"]:
         raise _Failed("config", "Chrome is not configured. Run rsrc x connect.", raw)
-    labels = {"x-chrome": "x-chrome with Google Chrome", "fxtwitter": "fxtwitter (no login)", "x-graphql": "x-graphql with your X session",
+    labels = {"x-chrome": "x-chrome with Google Chrome", "fxtwitter": "fxtwitter (no login)",
+              "xquik": "xquik with XQUIK_API_KEY", "x-graphql": "x-graphql with your X session",
               "x-browser": "x-browser with the X account signed in to Ego Lite"}
     searching = f"search via {labels[order[0]]}"
     if len(order) > 1:
-        searching += f", then {labels[order[1]]} on upstream_error or network_error"
+        searching += ", then " + ", then ".join(labels[b] for b in order[1:]) + " on upstream_error or network_error"
     if order[0] == "fxtwitter" and not live:
         searching += ("; FxTwitter's public search is unchecked and has been unavailable at times: "
-                      "--live-x tests it, and docs/x-session.md sets up search with your own X session")
+                      "--live-x tests it, and docs/x-session.md sets up search with your own X session or Xquik")
     if order == ("x-chrome",):
         raw["x_graphql"] = "unchecked"
         text = searching + "; Chrome endpoint reachable"
@@ -131,6 +133,17 @@ def probe_x(ctx, live: bool, attempts: list) -> tuple[str, dict]:
             raw["live"] = _live_read(ctx, attempts, raw)
             text += "; public post read succeeded; signed-in search unchecked"
         return text, raw
+    try:
+        auth.load_xquik_api_key(environ)  # the value is discarded; only presence and format matter
+    except auth.CookieError as e:
+        raw["xquik"] = "unavailable"
+        xquik_note = f"xquik unavailable: {e}"
+        if order[0] == xc.XQUIK_BACKEND:
+            raise _Failed(e.code, f"{searching}; {xquik_note}", raw) from None
+    else:
+        raw["xquik"] = "ready"
+        where = "environment" if environ.get(auth.XQUIK_KEY, "").strip() else str(path)
+        xquik_note = f"xquik: {auth.XQUIK_KEY} present ({where})"
     try:
         auth.load_cookies(environ)  # the values are discarded; only success matters
     except auth.CookieError as e:
@@ -142,14 +155,18 @@ def probe_x(ctx, live: bool, attempts: list) -> tuple[str, dict]:
         where = "environment" if len(raw["env_keys"]) == len(auth.KEYS) else str(path)
         x_graphql = (f"x-graphql: cookies {', '.join(auth.KEYS)} present ({where}); "
                      f"query-ID cache {raw['query_id_cache']['state']}")
-    text = f"{searching}; {x_graphql}"
+    parts = [searching]
+    if raw["xquik"] == "ready" or xc.XQUIK_BACKEND in order:
+        parts.append(xquik_note)
+    parts.append(x_graphql)
+    text = "; ".join(parts)
     if not raw["x_chrome"]["configured"]:
         text += "; Google Chrome is not configured. Run rsrc x connect."
     if live:
         raw["live"] = _live_read(ctx, attempts, raw)
         text += f"; fxtwitter read of post {LIVE_X_POST} ok"
         if xc.FX_BACKEND in order:
-            text += "; " + _live_search(ctx, attempts, raw, x_graphql)
+            text += "; " + _live_search(ctx, attempts, raw, {"x-graphql": x_graphql, "xquik": xquik_note}, labels)
         else:
             text += f"; searches run on {labels[order[0]]}, which this check did not try"
     return text, raw
@@ -189,13 +206,13 @@ def _live_read(ctx, attempts: list, raw: dict) -> dict:
     return {"post": LIVE_X_POST, "source": record["source"], "requests": client.requests_made}
 
 
-def _live_search(ctx, attempts: list, raw: dict, x_graphql: str) -> str:
-    """One FxTwitter search request; returns the sentence for the item text. `x_graphql` is the
-    sentence on the session cookies, repeated in the failure when x-graphql is in the order.
+def _live_search(ctx, attempts: list, raw: dict, backend_notes: dict[str, str], labels: dict[str, str]) -> str:
+    """One FxTwitter search request; returns the sentence for the item text. `backend_notes` maps
+    configured backends to their status sentences, repeated in the failure when one is in the order.
 
     The request cap of 1 turns the retries a real search makes into the failure they would retry.
-    A failing search fails x, except when searches have somewhere else to go: x-graphql in the
-    order with loadable cookies. A rate limit always fails x.
+    A failing search fails x, except when searches have somewhere else to go: a ready fallback in
+    the order (xquik or x-graphql). A rate limit always fails x.
     """
     client = Client(min_interval=1, transport=ctx.transport, sleep=ctx.sleep, max_requests=1)
     started = time.monotonic()
@@ -209,18 +226,22 @@ def _live_search(ctx, attempts: list, raw: dict, x_graphql: str) -> str:
     if code == "ok":
         return "fxtwitter search ok"
     order = raw["search_order"]
-    if code in xc.FALLBACK_ON and "x-graphql" in order and raw["x_graphql"] == "ready":
+    ready_key = {"x-graphql": "x_graphql", "xquik": "xquik"}
+    others = [b for b in order if b in ready_key]
+    ready = next((b for b in others if raw.get(ready_key[b]) == "ready"), None)
+    if code in xc.FALLBACK_ON and ready:
         if order[0] == xc.FX_BACKEND:
-            return (f"fxtwitter search is failing ({message}), so searches fall back to x-graphql with your "
-                    "X session, which this check did not try")
-        return (f"fxtwitter search, the fallback here, is failing ({message}); searches run on x-graphql "
-                "with your X session, which this check did not try")
+            return (f"fxtwitter search is failing ({message}), so searches fall back to {labels[ready]}, "
+                    "which this check did not try")
+        return (f"fxtwitter search, the fallback here, is failing ({message}); searches run on {labels[order[0]]}, "
+                "which this check did not try")
     fix = ""
-    if code in xc.FALLBACK_ON and "x-graphql" in order:
-        fix = f"; x-graphql is in RSRC_X_SEARCH but cannot take over ({x_graphql})"
+    if code in xc.FALLBACK_ON and others:
+        first = others[0]
+        fix = f"; {first} is in RSRC_X_SEARCH but cannot take over ({backend_notes[first]})"
     elif code in xc.FALLBACK_ON:
-        fix = ("; `rsrc x search` fails until FxTwitter recovers, or put x-graphql in RSRC_X_SEARCH with your "
-               "X session cookies (README)")
+        fix = ("; `rsrc x search` fails until FxTwitter recovers, or put xquik or x-graphql in RSRC_X_SEARCH "
+               "(README)")
     raise _Failed(code, f"{message}{fix}", raw)
 
 

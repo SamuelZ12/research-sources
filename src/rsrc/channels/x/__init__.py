@@ -18,8 +18,9 @@ from datetime import date
 
 from rsrc import checks, chrome
 from rsrc import envelope as env
-from rsrc.channels.x import browser, connection, fx, search, timeline
-from rsrc.channels.x.auth import BACKENDS, FX_BACKEND, CookieError, load_cookies, load_search_order
+from rsrc.channels.x import browser, connection, fx, search, timeline, xquik
+from rsrc.channels.x.auth import (BACKENDS, FX_BACKEND, XQUIK_BACKEND, CookieError,
+                                  load_cookies, load_search_order, load_xquik_api_key)
 from rsrc.channels.x.record import to_int
 from rsrc.http import CapReached, Client, HttpError
 
@@ -68,7 +69,7 @@ def add_commands(commands) -> dict[str, argparse.ArgumentParser]:
     parsers["connect"] = p = commands.add_parser("connect", help="connect X search and timeline to Google Chrome")
     p.add_argument("--cdp", metavar="ENDPOINT", help="connect to an existing loopback Chrome debugging endpoint")
     parsers["search"] = p = commands.add_parser(
-        "search", help="search X posts in RSRC_X_SEARCH order (default: connected Chrome, configured cookies, else public search)")
+        "search", help="search X posts in RSRC_X_SEARCH order (default: connected Chrome, XQUIK_API_KEY, configured cookies, else public search)")
     p.add_argument("query", help='X search query, e.g. \'"Letta Code" -filter:replies min_faves:5\'')
     p.add_argument("--since", type=iso_date, help="start date YYYY-MM-DD (inclusive); enables date windows")
     p.add_argument("--until", type=iso_date,
@@ -79,7 +80,8 @@ def add_commands(commands) -> dict[str, argparse.ArgumentParser]:
                    help="max unique posts per date window (defaults to --limit, otherwise 20)")
     p.add_argument("--backend", choices=BACKENDS, default=None,
                    help="use only this backend, ignoring RSRC_X_SEARCH. fxtwitter needs no login; "
-                        "x-graphql uses configured cookies; x-browser uses Ego Lite; x-chrome uses Google Chrome")
+                        "xquik uses XQUIK_API_KEY (no X account); x-graphql uses configured cookies; "
+                        "x-browser uses Ego Lite; x-chrome uses Google Chrome")
     p.add_argument("--top", action="store_true", help="X's Top ranking instead of Latest")
     p.add_argument("--max-requests", type=positive_int, default=25,
                    help="hard cap on HTTP requests for this command (default 25)")
@@ -233,6 +235,9 @@ def search_posts(args, backend, client, environ, sink, notes) -> tuple[dict, boo
     if backend == "x-graphql":
         cookies = load_cookies(environ)
         backend_session = nullcontext(search.Searcher(client, cookies, search.query_id_cache(environ)))
+    elif backend == XQUIK_BACKEND:
+        api_key = load_xquik_api_key(environ)
+        backend_session = xquik.Searcher(client, api_key)
     elif backend in ("x-chrome", "x-browser"):
         backend_session = browser.session_for(backend, client, environ, notes)
     else:
@@ -413,12 +418,16 @@ def _timeline_attempt(backend, handle, limit, remaining, ctx, input):
             if backend in ("x-chrome", "x-browser"):
                 session = browser.session_for(backend, client, ctx.environ, notes)
                 author, records, capped = browser.timeline(session, handle, limit)
+            elif backend == XQUIK_BACKEND:
+                api_key = load_xquik_api_key(ctx.environ)
+                author, records, capped = xquik.timeline(client, api_key, handle, limit)
             else:
                 cookies = load_cookies(ctx.environ)
                 with client.reuse_https("x.com"):
                     author, records, capped = timeline.timeline(client, cookies, handle, limit)
-            account = account_item(author)
-            account["source"] = backend
+            if author:
+                account = account_item(author)
+                account["source"] = backend
             posts = [to_item(record) for record in records]
     except CapReached:
         capped = True

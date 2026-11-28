@@ -716,11 +716,19 @@ def _syndication_text(data: dict) -> str | None:
 
 
 def joined_iso(joined) -> str | None:
-    """FxTwitter's `Tue Jan 29 07:56:05 +0000 2008` as `2008-01-29T07:56:05Z`; None if unreadable."""
-    try:
-        moment = datetime.strptime(joined, "%a %b %d %H:%M:%S %z %Y")
-    except (TypeError, ValueError):
+    """Parse X's `Tue Jan 29 07:56:05 +0000 2008` or ISO-8601 timestamp as `2008-01-29T07:56:05Z`; None if unreadable."""
+    if not isinstance(joined, str) or not joined.strip():
         return None
+    text = joined.strip()
+    try:
+        moment = datetime.strptime(text, "%a %b %d %H:%M:%S %z %Y")
+    except ValueError:
+        try:
+            moment = datetime.fromisoformat(text)
+        except ValueError:
+            return None
+        if moment.tzinfo is None:
+            return None
     return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 

@@ -1,0 +1,84 @@
+{
+  "tweets": [
+    {
+      "id": "2123516770812387809",
+      "text": "Shipping the new terminal release today https://t.co/rel101",
+      "type": "tweet",
+      "createdAt": "2026-11-18T17:20:00Z",
+      "url": "https://x.com/mitchellh/status/2123516770812387809",
+      "lang": "en",
+      "isReply": false,
+      "isRetweet": false,
+      "conversationId": "2123516770812387809",
+      "likeCount": 1325,
+      "retweetCount": 144,
+      "replyCount": 62,
+      "quoteCount": 29,
+      "viewCount": 98400,
+      "entities": {
+        "urls": [
+          {
+            "url": "https://t.co/rel101",
+            "expanded_url": "https://ghostty.org/docs"
+          }
+        ]
+      },
+      "author": {
+        "id": "14209226",
+        "username": "mitchellh",
+        "name": "Mitchell Hashimoto",
+        "description": "Co-founder of @Superlogical. Building Ghostty.",
+        "location": "Los Angeles, CA",
+        "followers": 243208,
+        "following": 160,
+        "statusesCount": 41297,
+        "favouritesCount": 12000,
+        "mediaCount": 890,
+        "createdAt": "2008-01-29T07:56:05Z",
+        "protected": false,
+        "url": "https://mitchellh.com",
+        "profilePicture": "https://pbs.twimg.com/profile_images/1/avatar.jpg",
+        "profileBannerUrl": "https://pbs.twimg.com/profile_banners/1/banner.jpg"
+      }
+    },
+    {
+      "id": "2123500000000000002",
+      "text": "RT @bcherny: Benchmarks from the latest parser rewrite",
+      "type": "retweet",
+      "createdAt": "2026-11-18T16:10:00Z",
+      "isRetweet": true,
+      "author": {
+        "id": "14209226",
+        "username": "mitchellh",
+        "name": "Mitchell Hashimoto",
+        "description": "Co-founder of @Superlogical. Building Ghostty.",
+        "location": "Los Angeles, CA",
+        "followers": 243208,
+        "following": 160,
+        "statusesCount": 41297,
+        "createdAt": "2008-01-29T07:56:05Z"
+      },
+      "retweeted_tweet": {
+        "id": "2123400000000000099",
+        "text": "Benchmarks from the latest parser rewrite",
+        "type": "tweet",
+        "createdAt": "2026-11-18T15:00:00Z",
+        "url": "https://x.com/bcherny/status/2123400000000000099",
+        "lang": "en",
+        "conversationId": "2123400000000000099",
+        "likeCount": 510,
+        "retweetCount": 44,
+        "replyCount": 18,
+        "quoteCount": 9,
+        "viewCount": 24100,
+        "author": {
+          "id": "99001",
+          "username": "bcherny",
+          "name": "Boris Cherny"
+        }
+      }
+    }
+  ],
+  "has_next_page": true,
+  "next_cursor": "xq_timeline_cursor_2"
+}

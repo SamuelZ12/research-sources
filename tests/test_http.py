@@ -83,6 +83,14 @@ def test_network_error_message_does_not_leak_headers():
     assert SENTINEL not in str(exc.value)
 
 
+def test_network_error_message_redacts_api_key():
+    client, _, _ = make_client([OSError(f"header rejected: {SENTINEL}")])
+    with pytest.raises(NetworkError) as exc:
+        client.request("GET", "https://xquik.com/api/v1/x/tweets/search", headers={"x-api-key": SENTINEL})
+    assert "authenticated request failed" in str(exc.value)
+    assert SENTINEL not in str(exc.value)
+
+
 def test_request_that_gets_no_response_raises_network_error():
     client, _, _ = make_client([OSError("connection reset")])
     with pytest.raises(NetworkError) as exc:
@@ -126,6 +134,19 @@ def test_requests_carrying_cookies_do_not_follow_redirects():
     try:
         url = f"http://127.0.0.1:{server.server_port}/start"
         status, _ = urllib_transport("POST", url, {"cookie": f"auth_token={SENTINEL}"}, b"{}")
+    finally:
+        server.shutdown()
+    assert status == 302
+    assert seen == ["/start"]
+
+
+def test_requests_carrying_api_key_do_not_follow_redirects():
+    from rsrc.http import urllib_transport
+
+    server, seen = serve_redirect()
+    try:
+        url = f"http://127.0.0.1:{server.server_port}/start"
+        status, _ = urllib_transport("GET", url, {"x-api-key": SENTINEL}, None)
     finally:
         server.shutdown()
     assert status == 302
