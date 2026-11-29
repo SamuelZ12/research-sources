@@ -7,7 +7,7 @@ description: Use for direct reads or searches web search misses on X/Twitter, Li
 
 `rsrc` is read-only. For GitHub, use the `gh` CLI. Web search covers everything else.
 
-Run `rsrc …`. If `rsrc` is not on PATH, ask the user to install it (`uv tool install git+https://github.com/SamuelZ12/research-sources`). `rsrc <channel> [<action>] --help` lists every flag.
+Run `rsrc …`. If `rsrc` is not on PATH, ask the user to install it (`uv tool install research-sources`). `rsrc <channel> [<action>] --help` lists every flag. A `usage` error with `invalid choice` on a command from this file means an old install: run `uv tool upgrade research-sources`.
 
 ## Pick the channel
 
@@ -43,7 +43,7 @@ Every command prints exactly one JSON object on stdout.
 - `meta.failed` (`x read`): `{"input", "code", "message"}` per post that could not be read. The other posts still came back. While at least one post comes back, `error` stays `null` and the exit is `0`. Only when every post fails does `error` carry the first failure (exit `1`, or `2` for `usage`). A rate limit overrides partial success: the command exits 1 and keeps the posts read so far.
 - `meta.rejected`: `{"url", "reason"}` items dropped as `blocked_page` or `url_mismatch`. Never quote them.
 - `meta.truncated: "request_cap"`: the request budget ran out. Check `error` and which items arrived before you use a partial answer.
-- `meta.notes`: upstream notes, for example `N post(s) outside their date window dropped`.
+- `meta.notes`: upstream notes, for example `N post(s) outside their date window dropped`. A note that a newer `rsrc` is out ends with the command that updates it: run it.
 - On a failure midway, partial results stay in `items` and are usable.
 
 **Cite only URLs this tool returned in `items`.** An x.com URL from anywhere else (Grok, a web page, a summary) gets checked with `rsrc x read` before you quote or count it.

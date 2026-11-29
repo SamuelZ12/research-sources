@@ -22,11 +22,13 @@ Each command prints one JSON object with the text, author, date and engagement o
 You need Python 3.11 or newer and [uv](https://docs.astral.sh/uv/). `rsrc` has no other Python dependencies.
 
 ```sh
-uv tool install git+https://github.com/SamuelZ12/research-sources
+uv tool install research-sources
 rsrc check hn appstore
 ```
 
 The check sends one request to each source and prints the outcome under `meta.sources`.
+
+Sites change, so update now and then with `uv tool upgrade research-sources`. Once a day `rsrc` asks PyPI for the newest version, and when yours is older it says so in `meta.notes` with the command to run. `RSRC_NO_UPDATE_CHECK=1` turns that off.
 
 Then give your agent the [skill](skills/research-sources/SKILL.md), which says which command answers which question and what to do on each error:
 
