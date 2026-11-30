@@ -8,7 +8,7 @@ const states = JSON.parse(readFileSync(new URL("./fixtures/instagram_fastdl.json
 const url = "https://www.instagram.com/reel/Recorded/";
 
 async function run(state, { navigationError, waitError, landingChallenge, landingError, interstitial, apiStatus,
-  hiddenPlaceholder, events: expected = ["fill", "submit", "finish", "print"] } = {}) {
+  hiddenPlaceholder, missingButton, events: expected = ["fill", "submit", "finish", "print"] } = {}) {
   const events = [];
   let output;
   let submitted = false;
@@ -28,6 +28,11 @@ async function run(state, { navigationError, waitError, landingChallenge, landin
         if (landingChallenge || (submitted && state.blocked)) return [visible];
         if (loading) return [{ ...visible, visibility: "hidden" }];
       }
+      if (selector === ".search-form button") {
+        if (missingButton) return [];
+        return [{ innerText: "Paste", click() {} },
+          { innerText: "Download", click() { submitted = true; events.push("submit"); } }];
+      }
       return [];
     },
   };
@@ -41,11 +46,6 @@ async function run(state, { navigationError, waitError, landingChallenge, landin
       assert.equal(selector, 'input[placeholder="Insert instagram link here"]');
       assert.equal(value, url);
       events.push("fill");
-    },
-    async click(selector) {
-      assert.equal(selector, "loc=role:button[name='Download']");
-      submitted = true;
-      events.push("submit");
     },
     async evaluate(fn, arg) { return fn(arg); },
     async waitForFunction(fn, arg) {
@@ -80,6 +80,12 @@ async function run(state, { navigationError, waitError, landingChallenge, landin
       output = JSON.parse(line.slice("RSRC_INSTAGRAM ".length));
     } },
   });
+  if (missingButton) {
+    await assert.rejects(work, /FastDL search button not found/);
+    assert.deepEqual(events, expected);
+    assert.equal(output, undefined);
+    return;
+  }
   const failure = navigationError || waitError;
   if (failure && !failure.message.includes("timed out")) {
     await assert.rejects(work, failure);
@@ -130,4 +136,9 @@ test("a navigation timeout still closes the task space and reports the timeout",
   const output = await run(states.empty, { navigationError: new Error("navigation timed out"),
     events: ["finish", "print"] });
   assert.deepEqual(output, { links: [], timed_out: true });
+});
+
+
+test("fails when the Download button is missing", async () => {
+  await run(states.empty, { missingButton: true, events: ["fill", "finish"] });
 });

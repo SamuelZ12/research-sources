@@ -15,6 +15,15 @@ function readState({ markers, wait }) {
 
 const isTimeout = error => /timed?\s*out|timeout/i.test(String(error));
 
+// FastDL overlays its form with a consent dialog and ad iframes that intercept pointer
+// events, so page.click refuses the Download button. Submit through the DOM instead.
+const submitSearch = page => page.evaluate(() => {
+  const button = [...document.querySelectorAll(".search-form button")].find(node => /download/i.test(node.innerText || ""));
+  if (!button) return false;
+  button.click();
+  return true;
+});
+
 const task = await taskSpace(INPUT.space);
 let state;
 try {
@@ -26,7 +35,7 @@ try {
     const input = 'input[placeholder="Insert instagram link here"]';
     await page.waitForSelector(input, { state: "visible", timeout: 10000 });
     await page.fill(input, INPUT.url);
-    await page.click("loc=role:button[name='Download']");
+    if (!(await submitSearch(page))) throw new Error("FastDL search button not found");
     let timedOut = false;
     try {
       await page.waitForFunction(readState, { ...args, wait: true }, { timeout: 20000 });
