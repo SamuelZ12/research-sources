@@ -1,0 +1,279 @@
+"""`rsrc reddit` through the `reddit-chrome` backend, with a fake Chrome tab.
+
+The fake answers each expression the backend sends by which page-script function it calls, so the
+same recorded DOM reads that test the Ego route test this one, and the two must map alike.
+"""
+
+import json
+
+import pytest
+from test_reddit import SEARCH, THREAD, FakeEgo, best_thread, printed
+
+from rsrc import chrome, cli, proc
+from rsrc.channels import reddit, reddit_chrome
+from rsrc.channels.x import auth, connection
+
+ADDRESS = "http://127.0.0.1:9333"
+HUMAN_CHECK = {
+    "url": "https://www.reddit.com/search/?q=q",
+    "title": "Reddit - Prove your humanity",
+    "page_text": "Prove your humanity\n\nComplete the challenge below and let us know you're a real person.",
+    "status": 200,
+    "search_page": False,
+}
+
+
+def state_of(fixture):
+    return {
+        k: fixture[k]
+        for k in ("url", "title", "page_text", "search_page")
+        if k in fixture
+    } | ({"status": fixture["status"]} if "status" in fixture else {})
+
+
+class FakeTab:
+    """Answers by expression. `pages` maps a URL substring to (state, search posts, thread read)."""
+
+    def __init__(self, pages, new_document=True):
+        self.pages = pages
+        self.new_document = new_document
+        self.origin = 1000.5
+        self.url = "about:blank"
+        self.navigations = []
+        self.exited = False
+
+    def current(self):
+        for key, value in self.pages.items():
+            if key in self.url:
+                return value
+        raise AssertionError(f"no fake page for {self.url}")
+
+    def call(self, method, params=None):
+        assert method == "Page.navigate"
+        self.url = params["url"]
+        self.navigations.append(self.url)
+        if self.new_document:
+            self.origin += 1
+        return {"frameId": "F"}
+
+    def evaluate(self, expression):
+        if expression == "performance.timeOrigin":
+            return self.origin
+        if "document.readyState === 'complete'" in expression:
+            # The replaced document is complete too: only the timeOrigin test tells them apart.
+            if expression.startswith("performance.timeOrigin !== "):
+                return json.loads(expression.split(" ")[2]) != self.origin
+            return True
+        state, posts, thread = self.current()
+        if "function previewReady" in expression:
+            return {**state, **(thread or {})}
+        if "function readSearch" in expression:
+            return posts
+        if "function threadReady" in expression:
+            return True
+        if "function readThread" in expression:
+            return thread or {"post": None, "comments": []}
+        if "function pageState" in expression:
+            return state
+        if "search-results-page-tabs" in expression or "scrollTo" in expression:
+            return True
+        if ".length >" in expression or "getEntriesByType('resource')" in expression:
+            return None
+        if "getEntriesByType('navigation')" in expression:
+            return state.get("status")
+        if "shreddit-comment-tree" in expression:
+            return True
+        raise AssertionError(f"unexpected expression: {expression[:80]}")
+
+    def __exit__(self, *args):
+        self.exited = True
+
+
+@pytest.fixture(autouse=True)
+def no_waiting(monkeypatch):
+    """The fake page never grows, so each scroll would wait out the real clock."""
+    monkeypatch.setattr(reddit_chrome, "SCROLL_TIMEOUT", 0)
+
+
+@pytest.fixture
+def run(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "CHANNELS", [reddit])
+
+    def run(argv, tab=None, ego=None, has_ego=False):
+        monkeypatch.setattr(reddit, "which", lambda name: name if has_ego else None)
+        if tab is not None:
+            monkeypatch.setattr(reddit_chrome, "open_tab", lambda environ, notes: tab)
+        ctx = cli.Context(environ={}, runner=ego, sleep=lambda s: None)
+        code = cli.main(["reddit", *argv], ctx)
+        return code, json.loads(capsys.readouterr().out)
+
+    return run
+
+
+def search_tab():
+    return FakeTab({"/search/": (state_of(SEARCH), SEARCH["posts"], None)})
+
+
+def test_page_functions_are_extracted_from_the_ego_script():
+    for name in (
+        "readSearch",
+        "threadReady",
+        "previewReady",
+        "pageState",
+        "readThread",
+    ):
+        source = reddit_chrome.function(name)
+        assert source.startswith(f"function {name}(") and source.endswith("}")
+    with pytest.raises(RuntimeError):
+        reddit_chrome.function("loadPage2")
+
+
+def test_search_maps_like_the_ego_route(run):
+    connection.save({}, ADDRESS, False)
+    code, ego = run(
+        ["search", "claude code"], ego=FakeEgo(printed(SEARCH)), has_ego=True
+    )
+    assert code == 0 and ego["backend"] == "ego-browser"
+    tab = search_tab()
+    code, out = run(["search", "claude code"], tab)
+    assert code == 0 and out["ok"] and out["backend"] == "reddit-chrome"
+    assert out["items"] == ego["items"] and len(out["items"]) == 7
+    assert tab.navigations == [
+        "https://www.reddit.com/search/?q=claude+code&type=posts&t=month&sort=relevance"
+    ]
+    assert out["meta"]["attempts"][0]["backend"] == "reddit-chrome" and tab.exited
+
+
+def test_read_maps_like_the_ego_route(run):
+    connection.save({}, ADDRESS, False)
+    thread = {"post": THREAD["post"], "comments": THREAD["comments"]}
+    code, ego = run(["read", "1xootop"], ego=FakeEgo(printed(THREAD)), has_ego=True)
+    assert code == 0
+    tab = FakeTab({"/comments/1xootop/": (state_of(THREAD), [], thread)})
+    code, out = run(["read", "1xootop"], tab)
+    assert code == 0 and out["backend"] == "reddit-chrome"
+    assert out["items"] == ego["items"] and len(out["items"]) > 1
+
+
+def test_with_comments_reads_threads_in_turn(run):
+    connection.save({}, ADDRESS, False)
+    first = SEARCH["posts"][0]["context"]["post"]["id"]
+    best = best_thread()
+    pages = {"/search/": (state_of(SEARCH), SEARCH["posts"], None)}
+    for record in SEARCH["posts"][:3]:
+        post_id = record["context"]["post"]["id"]
+        pages[f"/comments/{post_id[3:]}/"] = (
+            {
+                "url": "https://www.reddit.com/c",
+                "title": "",
+                "page_text": "",
+                "status": 200,
+                "search_page": False,
+            },
+            [],
+            best if post_id == first else best_thread(post_id),
+        )
+    tab = FakeTab(pages)
+    code, out = run(["search", "q", "--with-comments"], tab)
+    assert code == 0 and out["error"] is None and out["meta"]["failed"] == []
+    assert len(tab.navigations) == 4 and all(
+        u.endswith("?sort=confidence") for u in tab.navigations[1:]
+    )
+    comments = [i for i in out["items"] if i["raw"]["kind"] == "comment"]
+    assert [c["raw"]["attrs"]["postid"] for c in comments] == [r["context"]["post"]["id"] for r in SEARCH["posts"][:3]]
+    assert comments[0]["raw"]["attrs"]["postid"] == first
+
+
+def test_human_check_is_blocked_not_empty(run):
+    connection.save({}, ADDRESS, False)
+    code, out = run(["search", "q"], FakeTab({"/search/": (HUMAN_CHECK, [], None)}))
+    assert code == 1 and not out["ok"] and out["items"] == []
+    assert (
+        out["error"]["code"] == "blocked"
+        and "rsrc Chrome window" in out["error"]["message"]
+    )
+
+
+def test_stale_document_times_out_instead_of_reading_it(run, monkeypatch):
+    connection.save({}, ADDRESS, False)
+    monkeypatch.setattr(reddit_chrome, "NAVIGATE_TIMEOUT", 0)
+    tab = FakeTab(
+        {"/search/": (state_of(SEARCH), SEARCH["posts"], None)}, new_document=False
+    )
+    code, out = run(["search", "q"], tab)
+    assert (
+        code == 1
+        and out["error"]["code"] == "timeout"
+        and out["items"] == []
+        and tab.exited
+    )
+    # Positive control: the same tab with a new document reads the results.
+    code, out = run(["search", "q"], search_tab())
+    assert code == 0 and len(out["items"]) == 7
+
+
+def test_default_backend_order(run):
+    # Neither Ego nor Chrome: search asks for one, read uses the archive.
+    code, out = run(["search", "q"], ego=FakeEgo(proc.Missing("ego-browser not found")))
+    assert code == 2 and "rsrc reddit connect" in out["error"]["message"]
+    # Chrome connected: search uses it without --backend.
+    connection.save({}, ADDRESS, False)
+    code, out = run(["search", "q"], search_tab())
+    assert code == 0 and out["backend"] == "reddit-chrome"
+    # Ego installed wins.
+    code, out = run(["search", "q"], ego=FakeEgo(printed(SEARCH)), has_ego=True)
+    assert code == 0 and out["backend"] == "ego-browser"
+
+
+def test_unconfigured_chrome_is_a_config_error(run):
+    code, out = run(["search", "q", "--backend", "reddit-chrome"])
+    assert code == 2 and out["error"] == {
+        "code": "config",
+        "message": "Chrome is not configured. Run rsrc reddit connect.",
+    }
+
+
+def test_connect_opens_reddit_login_and_saves_settings(run, monkeypatch):
+    opened = {}
+
+    def managed(environ, signin=False, url=None):
+        opened.update(signin=signin, url=url)
+        return ADDRESS, True
+
+    monkeypatch.setattr(connection, "managed_browser", managed)
+    code, out = run(["connect"])
+    assert (
+        code == 0
+        and out["ok"]
+        and opened == {"signin": True, "url": "https://www.reddit.com/login/"}
+    )
+    assert json.loads(auth.chrome_settings_path({}).read_text(encoding="utf-8")) == {
+        "backend": "x-chrome",
+        "managed_endpoint": ADDRESS,
+    }
+
+
+def test_connect_reports_missing_chrome(run, monkeypatch):
+    monkeypatch.setattr(connection, "executable", lambda: None)
+    monkeypatch.setattr(connection, "active", lambda profile: None)
+    code, out = run(["connect"])
+    assert (
+        code == 2
+        and out["error"]["code"] == "config"
+        and "not installed" in out["error"]["message"]
+    )
+    assert not auth.chrome_settings_path({}).exists()
+
+
+def test_chrome_error_mid_read_is_reported(run):
+    connection.save({}, ADDRESS, False)
+
+    class Broken(FakeTab):
+        def evaluate(self, expression):
+            if "function readSearch" in expression:
+                raise chrome.ChromeError("Chrome could not read the requested page.")
+            return super().evaluate(expression)
+
+    tab = Broken({"/search/": (state_of(SEARCH), SEARCH["posts"], None)})
+    code, out = run(["search", "q"], tab)
+    assert code == 1 and out["error"]["code"] == "upstream_error" and tab.exited

@@ -23,6 +23,8 @@ BLOCK_MARKERS: tuple[str, ...] = (
     "access denied",
     # CAPTCHA prompts
     "verify you are human",
+    # Reddit's bot challenge for logged-out and headless browsers
+    "prove your humanity",
     "are you a robot",
 )
 

@@ -21,14 +21,18 @@ from pathlib import Path
 from shutil import which
 from urllib.parse import urlencode, urljoin, urlsplit, quote
 
-from rsrc import checks, proc
+from rsrc import checks, chrome, proc
 from rsrc.html_markdown import to_markdown
 from rsrc import envelope as env
-from rsrc.channels import reddit_archive
+from rsrc.channels import reddit_archive, reddit_chrome
+from rsrc.channels.x import auth as x_auth, connection
+from rsrc.channels.x.auth import CookieError
 from rsrc.http import Client, NetworkError
 
 CHANNEL = "reddit"
 BACKEND = "ego-browser"
+CHROME_BACKEND = "reddit-chrome"
+LIVE_BACKENDS = (BACKEND, CHROME_BACKEND)
 SOURCE = "reddit"
 BASE = "https://www.reddit.com"
 TIMEOUT = 120
@@ -71,8 +75,13 @@ _COMMENT_TOMBSTONE = re.compile(
 
 def register(subparsers) -> None:
     parser = subparsers.add_parser("reddit", help="Reddit search and threads",
-                                   description="Uses Ego Lite for search and live reads, or Arctic Shift for archived reads.")
+                                   description="Uses Ego Lite or Google Chrome (rsrc reddit connect, experimental) for search and live reads, "
+                                               "or Arctic Shift for archived reads.")
     actions = parser.add_subparsers(dest="action", metavar="ACTION", required=True)
+
+    connect = actions.add_parser("connect", help="open the dedicated rsrc Chrome window to sign in to Reddit (experimental)")
+    connect.add_argument("--cdp", metavar="ENDPOINT", help="connect to an existing loopback Chrome debugging endpoint")
+    connect.set_defaults(run=run_connect, action="connect")
 
     search = actions.add_parser("search", help="search posts")
     search.add_argument("query")
@@ -82,20 +91,56 @@ def register(subparsers) -> None:
     search.add_argument("--limit", type=int, default=25, help=f"results, 1-{MAX_LIMIT} (default 25)")
     search.add_argument("--with-comments", type=int, nargs="?", const=3, metavar="N",
                         help="include the first three unpinned Best top-level comments on each of the first N threads (default 3, max 5)")
+    search.add_argument("--backend", choices=LIVE_BACKENDS,
+                        help="default: Ego Lite when installed, otherwise Chrome after rsrc reddit connect")
     search.set_defaults(run=run_search, action="search")
 
     read = actions.add_parser("read", help="one thread: the post and its top comments")
     read.add_argument("post", help="post or comment URL, share link, redd.it link, t3_ID or ID")
     read.add_argument("--sort", choices=READ_SORTS, default="top", help="comment order (default top)")
     read.add_argument("--comments", type=int, default=50, help=f"comments, 0-{MAX_COMMENTS} (default 50)")
-    read.add_argument("--backend", choices=(BACKEND, reddit_archive.BACKEND),
-                      help="default: use Ego Lite when installed, otherwise read the Arctic Shift archive")
+    read.add_argument("--backend", choices=(*LIVE_BACKENDS, reddit_archive.BACKEND),
+                      help="default: Ego Lite when installed, else Chrome after rsrc reddit connect, "
+                           "else the Arctic Shift archive")
     read.set_defaults(run=run_read, action="read")
 
 
 # --- runs ------------------------------------------------------------------------
 
+def run_connect(args, ctx) -> dict:
+    try:
+        if args.cdp is None:
+            endpoint, _ = connection.managed_browser(ctx.environ, signin=True, url=reddit_chrome.LOGIN_URL)
+            note = ("Sign in to Reddit in the dedicated Chrome window, then run rsrc reddit search. "
+                    "rsrc x search uses the same window, so sign in to X there too if you want X search.")
+        else:
+            endpoint = args.cdp
+            chrome.discover(endpoint)
+            note = "Connected to Google Chrome. Reddit search uses the Reddit login in that profile."
+        connection.save(ctx.environ, endpoint, args.cdp is None)
+    except (chrome.ChromeError, CookieError) as e:
+        return env.envelope(CHANNEL, "connect", {}, CHROME_BACKEND, error=env.error("config", str(e)))
+    except OSError:
+        return env.envelope(CHANNEL, "connect", {}, CHROME_BACKEND,
+                            error=env.error("config", "Could not start Chrome or save its connection settings."))
+    return env.envelope(CHANNEL, "connect", {}, CHROME_BACKEND,
+                        [env.item(id=CHROME_BACKEND, source=CHROME_BACKEND, text=note)])
+
+
+def live_backend(ctx) -> str | None:
+    """Ego Lite when installed, else Chrome once connected, else None."""
+    if which("ego-browser"):
+        return BACKEND
+    try:
+        if x_auth.chrome_settings(ctx.environ):
+            return CHROME_BACKEND
+    except CookieError:
+        return CHROME_BACKEND  # unreadable settings fail with `config` when the command runs
+    return None
+
+
 def run_search(args, ctx) -> dict:
+    backend = getattr(args, "backend", None) or live_backend(ctx) or BACKEND
     comment_threads = getattr(args, "with_comments", None)
     input_ = {"query": args.query, "subreddit": args.subreddit, "time": args.time, "sort": args.sort,
               "limit": args.limit}
@@ -114,10 +159,10 @@ def run_search(args, ctx) -> dict:
     request = {"action": "search", "url": url, "limit": args.limit, "max_scrolls": MAX_SCROLLS}
     if comment_threads:
         request["comment_search"] = True
-    page, failure, attempt = _load(ctx, request)
+    page, failure, attempt = _load(ctx, request, backend)
     meta = {"attempts": [attempt]}
     if failure:
-        return env.envelope(CHANNEL, "search", input_, BACKEND, meta=meta, error=env.error(*failure))
+        return env.envelope(CHANNEL, "search", input_, backend, meta=meta, error=env.error(*failure))
     records = page.get("posts") or []
     access_error = access_failure(page) if comment_threads else None
     if page.get("lost_results") and not access_error:
@@ -126,9 +171,9 @@ def run_search(args, ctx) -> dict:
         code, message = access_error or page_failure(page, "search")
         if page.get("search_page") and (not comment_threads or code == "upstream_error"):
             attempt["outcome"] = "no_results"
-            return env.envelope(CHANNEL, "search", input_, BACKEND, meta=meta)
+            return env.envelope(CHANNEL, "search", input_, backend, meta=meta)
         attempt["outcome"] = code
-        return env.envelope(CHANNEL, "search", input_, BACKEND, meta=meta, error=env.error(code, message))
+        return env.envelope(CHANNEL, "search", input_, backend, meta=meta, error=env.error(code, message))
     items, seen = [], set()
     for record in records:
         item = search_item(record)
@@ -139,7 +184,7 @@ def run_search(args, ctx) -> dict:
     if not items:
         code, message = page_failure(page, "search")
         attempt["outcome"] = code
-        return env.envelope(CHANNEL, "search", input_, BACKEND, meta=meta, error=env.error(code, message))
+        return env.envelope(CHANNEL, "search", input_, backend, meta=meta, error=env.error(code, message))
     items = items[:args.limit]
     if len(items) < args.limit:
         why = (f"stopped after {MAX_SCROLLS} scrolls" if page.get("loads", 0) > MAX_SCROLLS
@@ -147,13 +192,13 @@ def run_search(args, ctx) -> dict:
         meta["notes"] = [f"{len(items)} of --limit {args.limit}: {why}"]
     if access_error:
         attempt["outcome"] = access_error[0]
-        return env.envelope(CHANNEL, "search", input_, BACKEND, items, meta=meta, error=env.error(*access_error))
+        return env.envelope(CHANNEL, "search", input_, backend, items, meta=meta, error=env.error(*access_error))
     if comment_threads:
-        return with_comments(ctx, input_, items, meta, comment_threads)
-    return env.envelope(CHANNEL, "search", input_, BACKEND, items, meta=meta)
+        return with_comments(ctx, input_, items, meta, comment_threads, backend)
+    return env.envelope(CHANNEL, "search", input_, backend, items, meta=meta)
 
 
-def with_comments(ctx, input_, posts, meta, count):
+def with_comments(ctx, input_, posts, meta, count, backend=BACKEND):
     selected = posts[:count]
     rows = {}
     urls, indexes = [], []
@@ -173,7 +218,7 @@ def with_comments(ctx, input_, posts, meta, count):
         batch, problem, attempt = _load(ctx, {
             "action": "batch", "urls": urls, "block_markers": checks.BLOCK_MARKERS,
             "rate_markers": RATE_MARKERS, "attrs": {"post": POST_ATTRS, "comment": COMMENT_ATTRS, "preview": True},
-        })
+        }, backend)
         if problem:
             meta["attempts"].append(attempt)
             stop = env.error(*problem)
@@ -189,7 +234,7 @@ def with_comments(ctx, input_, posts, meta, count):
             continue
         row = rows[index]
         if row.get("cancelled"):
-            meta["attempts"].append(env.attempt(BACKEND, "cancelled", 1))
+            meta["attempts"].append(env.attempt(backend, "cancelled", 1))
             continue
         if "error" in row:
             reason = row["error"]
@@ -207,7 +252,7 @@ def with_comments(ctx, input_, posts, meta, count):
                 meta.setdefault("notes", []).append(
                     f"{post['id']}: {len(comments)} of 3 readable top-level comments ({reason})")
         if index in indexes and "ms" in row:
-            meta["attempts"].append(env.attempt(BACKEND, problem[0] if problem else "ok", 1, row["ms"]))
+            meta["attempts"].append(env.attempt(backend, problem[0] if problem else "ok", 1, row["ms"]))
         if problem:
             code, message = problem
             failed.append({"input": post["url"] or post["id"], "code": code, "message": message})
@@ -217,7 +262,7 @@ def with_comments(ctx, input_, posts, meta, count):
                     f"{len(urls)} thread pages had already been requested when Reddit stopped the batch")
     if failed and not stop and len(failed) == len(selected):
         stop = env.error(failed[0]["code"], failed[0]["message"])
-    return env.envelope(CHANNEL, "search", input_, BACKEND, items, meta=meta, error=stop)
+    return env.envelope(CHANNEL, "search", input_, backend, items, meta=meta, error=stop)
 
 
 def access_failure(page):
@@ -268,18 +313,18 @@ def run_read(args, ctx) -> dict:
         return env.usage(CHANNEL, "read", f"--comments must be between 0 and {MAX_COMMENTS}, got {args.comments}")
     meta = {"attempts": []}
     share = _SHARE_URL.match(args.post.strip())
-    backend = args.backend or (BACKEND if which("ego-browser") else reddit_archive.BACKEND)
+    backend = args.backend or live_backend(ctx) or reddit_archive.BACKEND
     if backend == reddit_archive.BACKEND:
         if share:
             return env.usage(CHANNEL, "read", "Arctic Shift read needs a /comments/ URL or post ID; "
-                             "share links are only supported by the Ego Lite backend")
+                             "share links need Ego Lite or Chrome (rsrc reddit connect)")
         if args.sort != "top":
             return env.usage(CHANNEL, "read", "Arctic Shift supports only --sort top (archived score)")
     if share:
         target, failure, attempt = share_post(ctx, BASE + share.group(1))
         meta["attempts"].append(attempt)
         if failure:
-            return env.envelope(CHANNEL, "read", input_, BACKEND, meta=meta, error=env.error(*failure))
+            return env.envelope(CHANNEL, "read", input_, backend, meta=meta, error=env.error(*failure))
     else:
         target = parse_post(args.post)
         if target is None:
@@ -297,13 +342,13 @@ def run_read(args, ctx) -> dict:
         path += f"comment/{comment_id}/"
     url = f"{BASE}{path}?{urlencode({'sort': sort})}"
     page, failure, attempt = _load(ctx, {"action": "read", "url": url, "comment": comment,
-                                         "attrs": {"post": POST_ATTRS, "comment": COMMENT_ATTRS}})
+                                         "attrs": {"post": POST_ATTRS, "comment": COMMENT_ATTRS}}, backend)
     meta["attempts"].append(attempt)
     if not failure and comment:
         failure = access_failure(page)
     if failure:
         attempt["outcome"] = failure[0]
-        return env.envelope(CHANNEL, "read", input_, BACKEND, meta=meta, error=env.error(*failure))
+        return env.envelope(CHANNEL, "read", input_, backend, meta=meta, error=env.error(*failure))
     if not page.get("post"):
         code, message = page_failure(page, "read")
         if comment and code == "not_found":
@@ -312,13 +357,13 @@ def run_read(args, ctx) -> dict:
             else:
                 message = f"no such Reddit comment: {comment}"
         attempt["outcome"] = code
-        return env.envelope(CHANNEL, "read", input_, BACKEND, meta=meta, error=env.error(code, message))
+        return env.envelope(CHANNEL, "read", input_, backend, meta=meta, error=env.error(code, message))
     post = post_item(page["post"])
     if post["id"] != f"t3_{post_id}":
         attempt["outcome"] = "url_mismatch"
         meta["rejected"] = [{"url": post["url"], "reason": "url_mismatch"}]
         asked = f"{comment} under t3_{post_id}" if comment else f"t3_{post_id}"
-        return env.envelope(CHANNEL, "read", input_, BACKEND, meta=meta,
+        return env.envelope(CHANNEL, "read", input_, backend, meta=meta,
                             error=env.error("url_mismatch", f"asked for {asked}, page shows {post['id']}"))
     if page["post"].get("removal_notice"):
         meta["notes"] = [page["post"]["removal_notice"]]
@@ -331,7 +376,7 @@ def run_read(args, ctx) -> dict:
             attempt["outcome"] = failure[0]
             # The post is verified, so it stays in `items` unless the comment is another post's.
             items = [] if failure[0] == "url_mismatch" else [post]
-            return env.envelope(CHANNEL, "read", input_, BACKEND, items, meta=meta, error=env.error(*failure))
+            return env.envelope(CHANNEL, "read", input_, backend, items, meta=meta, error=env.error(*failure))
         limit = max(1, limit)
         meta.setdefault("notes", []).append(f"Focused on comment {comment}.")
     comments = [comment_item(record) for record in records[:limit]]
@@ -339,7 +384,7 @@ def run_read(args, ctx) -> dict:
         item["raw"]["kind"] = "comment"
     if comment:
         comments[0]["raw"]["linked"] = True
-    return env.envelope(CHANNEL, "read", input_, BACKEND, [post, *comments], meta=meta)
+    return env.envelope(CHANNEL, "read", input_, backend, [post, *comments], meta=meta)
 
 
 def focused_comments(records, post_id, comment_id, tree_rendered=None):
@@ -442,8 +487,10 @@ def script(input_: dict) -> str:
     return f"const INPUT = {json.dumps(input_)};\n" + SCRIPT.read_text(encoding="utf-8")
 
 
-def _load(ctx, input_: dict) -> tuple[dict | None, tuple[str, str] | None, dict]:
+def _load(ctx, input_: dict, backend: str = BACKEND) -> tuple[dict | None, tuple[str, str] | None, dict]:
     """(page JSON, None, attempt) or (None, (code, message), attempt)."""
+    if backend == CHROME_BACKEND:
+        return _load_chrome(ctx, input_)
     input_ = {**input_, "space": f"rsrc reddit {os.getpid()}-{secrets.token_hex(8)}"}
     guarded = input_.get("comment_search") or input_["action"] == "batch"
     if guarded:
@@ -456,7 +503,8 @@ def _load(ctx, input_: dict) -> tuple[dict | None, tuple[str, str] | None, dict]
             _finish_abandoned(ctx, input_["space"])
         raise
     except proc.Missing:
-        return None, ("config", "ego-browser not found; install Ego Lite and keep it running"), \
+        return None, ("config", "ego-browser not found; install Ego Lite and keep it running, "
+                               "or run rsrc reddit connect to use Google Chrome"), \
             env.attempt(BACKEND, "config")
     except proc.Timeout:
         if guarded:
@@ -481,6 +529,23 @@ def _load(ctx, input_: dict) -> tuple[dict | None, tuple[str, str] | None, dict]
         return None, ("upstream_error", f"{message}: {tail}" if tail else message), \
             env.attempt(BACKEND, "upstream_error", ms=ms)
     return page, None, env.attempt(BACKEND, "ok", page.get("loads"), ms)
+
+
+def _load_chrome(ctx, input_: dict) -> tuple[dict | None, tuple[str, str] | None, dict]:
+    """`_load` through the dedicated rsrc Chrome profile."""
+    started = time.monotonic()
+    try:
+        page = reddit_chrome.load(ctx.environ, input_, [], sleep=ctx.sleep)
+    except reddit_chrome.Failure as e:
+        return None, (e.code, str(e)), env.attempt(CHROME_BACKEND, e.code, ms=env.elapsed_ms(started))
+    ms = env.elapsed_ms(started)
+    if input_["action"] != "batch" and not page.get("posts") and not page.get("post") and \
+            checks.is_block_page(page.get("title"), page.get("page_text")):
+        message = (f"Reddit showed a human check or block page at {page.get('url') or 'the page'}. "
+                   "Complete it in the rsrc Chrome window if it asks you to, then rerun once.")
+        return None, ("blocked", message), env.attempt(CHROME_BACKEND, "blocked", page.get("loads"), ms)
+    _render(page)
+    return page, None, env.attempt(CHROME_BACKEND, "ok", page.get("loads"), ms)
 
 
 def _render(node) -> None:

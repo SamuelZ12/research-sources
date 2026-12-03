@@ -48,7 +48,7 @@ def profile_path(environ):
     return Path(environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "rsrc/chrome-profile"
 
 
-def managed_browser(environ, signin=False):
+def managed_browser(environ, signin=False, url=ORIGIN):
     profile = profile_path(environ)
     endpoint = active(profile)
     if endpoint and not signin:
@@ -59,7 +59,7 @@ def managed_browser(environ, signin=False):
     profile.mkdir(mode=0o700, parents=True, exist_ok=True)
     args = [binary, f"--user-data-dir={profile.absolute()}", "--remote-debugging-address=127.0.0.1",
             "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
-            ORIGIN if signin else "about:blank"]
+            url if signin else "about:blank"]
     subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      start_new_session=True)
     for _ in range(100):
