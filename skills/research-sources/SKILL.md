@@ -21,7 +21,7 @@ Before your first command on a channel, read that channel's file. The files are 
 | Replies to a post | `rsrc x replies URL_OR_ID [--rank likes\|recency] [--limit 100]` | `references/x.md` |
 | Who an X account is and what it posts | `rsrc x timeline HANDLE_OR_URL [--limit 20]` | `references/x.md` |
 | What people on Reddit say about a topic | `rsrc reddit search QUERY [--subreddit NAME] [--time hour\|day\|week\|month\|year\|all] [--sort relevance\|hot\|top\|new\|comments] [--limit 25] [--with-comments [N]]` (default past month, relevance) | `references/reddit.md` |
-| One Reddit thread or focused comment | `rsrc reddit read URL_OR_ID [--sort top\|best\|new\|controversial\|old\|qa] [--comments 50] [--backend ego-browser\|arctic-shift]` | `references/reddit.md` |
+| One Reddit thread or focused comment | `rsrc reddit read URL_OR_ID [--sort top\|best\|new\|controversial\|old\|qa] [--comments 50] [--backend ego-browser\|reddit-chrome\|arctic-shift]` | `references/reddit.md` |
 | Hacker News stories on a topic | `rsrc hn search QUERY --since YYYY-MM-DD [--until YYYY-MM-DD] [--sort relevance\|date] [--limit 30]` | `references/hn.md` |
 | One Hacker News thread, with up to 1000 comments | `rsrc hn read URL_OR_ID [--comments 50]` | `references/hn.md` |
 | YouTube videos on a topic | `rsrc youtube search QUERY [--limit 10]` | `references/youtube.md` |
@@ -75,10 +75,10 @@ The channel's file lists the messages that change an action below. Check it befo
 **Stop scope.** A stop lasts for the session.
 
 - **X.** Use the envelope's `backend` to identify which backend stopped. A stop from FxTwitter (`search`, `read`, `thread`, `replies` or `timeline`) ends all `rsrc x`. After a signed-in X backend stops, avoid that account on both search and timeline. `x read` and `x replies` may verify specific URLs, and never stand in for a search. `blocked` on `x read` or `check --live-x` covers that one post only.
-- **Reddit.** `rate_limited` or `blocked` stops all Reddit access: `rsrc reddit` and any Reddit page in Ego, which share the same browser and account.
+- **Reddit.** `rate_limited` or `blocked` stops all Reddit access: `rsrc reddit` and any Reddit page in Ego or the rsrc Chrome window, which share the same browser and account.
 - **YouTube.** `rate_limited` or `blocked` stops all `rsrc youtube`, search and `check youtube` included. A `source_blocked` transcript status counts as `blocked`.
 - **LinkedIn.** `blocked`, `rate_limited` or `auth_failed` stops LinkedIn access, including `check linkedin` and a bare `rsrc check`, which read a public post.
 - **Instagram.** `blocked`, `rate_limited` or `auth_failed` stops Instagram reads and `check instagram`. The public read needs no login.
 - **Hacker News and the App Store.** `rate_limited` stops the whole channel.
 
-**Check.** After an unexpected failure, check the affected channel by name. Skip channels already stopped. A bare `rsrc check` probes a public LinkedIn post, a public App Store search, the HN front page, YouTube metadata through yt-dlp, local X settings and the local Ego Lite connection (without Ego Lite, one archived Reddit thread from Arctic Shift). `--live-x` adds a public post read, and a FxTwitter search if FxTwitter is in the search order. It never proves signed-in X search. `--live-reddit` adds a Reddit search page in Ego Lite. `rsrc check instagram` probes one public post and its FastDL media links. The bare check skips Instagram.
+**Check.** After an unexpected failure, check the affected channel by name. Skip channels already stopped. A bare `rsrc check` probes a public LinkedIn post, a public App Store search, the HN front page, YouTube metadata through yt-dlp, local X settings and the local Ego Lite connection (without Ego Lite, the saved Chrome connection if there is one, else one archived Reddit thread from Arctic Shift). `--live-x` adds a public post read, and a FxTwitter search if FxTwitter is in the search order. It never proves signed-in X search. `--live-reddit` adds a Reddit search page in Ego Lite or the rsrc Chrome window. `rsrc check instagram` probes one public post and its FastDL media links. The bare check skips Instagram.

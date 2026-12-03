@@ -50,7 +50,7 @@ Otherwise, copy the `skills/research-sources` folder into the folder your agent 
 | Source | Commands | Extra setup |
 |---|---|---|
 | X | `x read`, `x thread`, `x replies`, `x timeline`, `x search` | [Your own X session](docs/x-session.md), for `x search` only |
-| Reddit | `reddit read`, `reddit search` | [Ego Lite](https://lite.ego.app/), for search and live threads. Without it, `reddit read` uses the public [Arctic Shift](https://github.com/ArthurHeitmann/arctic_shift) archive |
+| Reddit | `reddit read`, `reddit search` | [Ego Lite](https://lite.ego.app/) (macOS, Windows), or Google Chrome on any system including Linux after `rsrc reddit connect` (experimental), for search and live threads. Without either, `reddit read` uses the public [Arctic Shift](https://github.com/ArthurHeitmann/arctic_shift) archive |
 | Hacker News | `hn search`, `hn read` | None |
 | YouTube | `youtube search`, `youtube read` (details and transcript) | `yt-dlp`, and `deno` for `youtube read` and `check youtube` |
 | LinkedIn | `linkedin read` (public post and comments), `linkedin profile` (public profile summary) | None |
@@ -67,8 +67,8 @@ Each command starts with `rsrc`, and `--help` lists its flags. On a Mac with Hom
 |---|---|---|
 | X posts, threads, replies | [FxTwitter](https://github.com/FxEmbed/FxEmbed), a public service that serves X posts as JSON | No |
 | X search, X timeline | X itself, as the account signed in to Ego Lite, a cookie pair or Chrome. A timeline falls back to FxTwitter when no session is set up | Yes |
-| Reddit search, live threads | reddit.com pages loaded in a background tab of Ego Lite | Yes, if Ego Lite is signed in to Reddit |
-| Reddit threads without Ego Lite | The public [Arctic Shift](https://github.com/ArthurHeitmann/arctic_shift) archive. No request goes to Reddit | No |
+| Reddit search, live threads | reddit.com pages loaded in a background tab of Ego Lite, or of the dedicated rsrc Chrome profile | Yes, if that browser is signed in to Reddit |
+| Reddit threads without a browser | The public [Arctic Shift](https://github.com/ArthurHeitmann/arctic_shift) archive. No request goes to Reddit | No |
 | Hacker News | The public Algolia HN API | No |
 | YouTube | `yt-dlp` on your machine | No |
 | LinkedIn | One HTTPS request for the public post or profile page, with no cookies | No |

@@ -231,7 +231,7 @@ def test_zero_comment_thread_is_a_real_post_only_result(run):
 def test_check_confirms_archive_read_when_ego_is_absent(run):
     code, out, urls = run(["check", "reddit"], (200, POST), (200, TREE))
     assert code == 0 and urls == [POST_API, TREE_API] and out["meta"]["sources"] == {"reddit": "ok"}
-    assert out["items"][0]["text"] == "Thread reads work through the Arctic Shift archive. Reddit search requires Ego Lite."
+    assert out["items"][0]["text"] == "Thread reads work through the Arctic Shift archive. Reddit search requires Ego Lite or Google Chrome (rsrc reddit connect)."
 
 
 def test_check_live_requires_ego(run):

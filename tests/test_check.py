@@ -567,3 +567,74 @@ def test_help_explains_default_live_probes(capsys):
     for probe in ("App Store catalog", "YouTube metadata"):
         assert probe in help_text
     assert "GitHub" not in help_text
+
+
+# reddit through Google Chrome (no Ego Lite)
+
+CHROME = "http://127.0.0.1:9333"
+
+
+def test_reddit_with_chrome_checks_the_endpoint_without_a_reddit_request(rsrc, environ, monkeypatch):
+    from rsrc import chrome
+    from rsrc.channels.x import connection
+    connection.save(environ, CHROME, False, "reddit-chrome")
+    monkeypatch.setattr(chrome, "discover", lambda endpoint: None)
+    transport = FakeTransport()
+    code, out = rsrc(["reddit"], environ=environ, runner=FakeRunner(proc.Missing("ego-browser")), transport=transport)
+    assert code == 0 and out["meta"]["sources"] == {"reddit": "ok"} and transport.urls == []
+    item = out["items"][0]
+    assert item["raw"] == {"ego_browser": "missing", "reddit_chrome": {"configured": True, "reachable": True}, "live": None}
+    assert "reddit-chrome" in item["text"] and "no Reddit request made" in item["text"]
+
+
+def test_reddit_with_a_stopped_managed_chrome_is_still_ok(rsrc, environ, monkeypatch):
+    from rsrc.channels.x import connection
+    connection.save(environ, CHROME, True, "reddit-chrome")
+    monkeypatch.setattr(connection, "active", lambda profile: None)
+    code, out = rsrc(["reddit"], environ=environ, runner=FakeRunner(proc.Missing("ego-browser")))
+    assert code == 0 and out["items"][0]["raw"]["reddit_chrome"]["reachable"] is False
+    assert "next Reddit command starts it" in out["items"][0]["text"]
+
+
+def test_reddit_with_an_unreachable_chrome_endpoint_is_config(rsrc, environ, monkeypatch):
+    from rsrc import chrome
+    from rsrc.channels.x import connection
+    connection.save(environ, CHROME, False, "reddit-chrome")
+
+    def unreachable(endpoint):
+        raise chrome.ChromeError(chrome.UNREACHABLE)
+    monkeypatch.setattr(chrome, "discover", unreachable)
+    code, out = rsrc(["reddit"], environ=environ, runner=FakeRunner(proc.Missing("ego-browser")))
+    assert code == 2 and out["meta"]["sources"] == {"reddit": "config"}
+    assert "rsrc reddit connect" in out["error"]["message"]
+
+
+def test_live_reddit_reads_one_search_page_through_chrome(rsrc, environ, monkeypatch):
+    from rsrc import chrome
+    from rsrc.channels import reddit_chrome
+    from rsrc.channels.x import connection
+    from test_reddit_chrome import search_tab
+    connection.save(environ, CHROME, False, "reddit-chrome")
+    monkeypatch.setattr(chrome, "discover", lambda endpoint: None)
+    monkeypatch.setattr(reddit_chrome, "SCROLL_TIMEOUT", 0)
+    tab = search_tab()
+    monkeypatch.setattr(reddit_chrome, "open_tab", lambda environ, notes: tab)
+    code, out = rsrc(["reddit", "--live-reddit"], environ=environ, runner=FakeRunner(proc.Missing("ego-browser")))
+    assert code == 0 and out["items"][0]["raw"]["live"] == {"query": "python", "posts": 1}
+    assert tab.navigations == ["https://www.reddit.com/search/?q=python&type=posts&t=month&sort=relevance"]
+    assert [a["backend"] for a in out["meta"]["attempts"]] == ["ego-browser", "reddit-chrome"]
+
+
+def test_live_reddit_without_ego_or_chrome_names_both_routes(rsrc, environ):
+    code, out = rsrc(["reddit", "--live-reddit"], environ=environ, runner=FakeRunner(proc.Missing("ego-browser")))
+    assert code == 2 and "rsrc reddit connect" in out["error"]["message"]
+
+
+def test_x_chrome_setting_alone_does_not_route_reddit_to_chrome(rsrc, environ, monkeypatch):
+    from rsrc import chrome
+    from rsrc.channels.x import connection
+    connection.save(environ, CHROME, False)  # x connect only
+    monkeypatch.setattr(chrome, "discover", lambda endpoint: None)
+    code, out = rsrc(["reddit", "--live-reddit"], environ=environ, runner=FakeRunner(proc.Missing("ego-browser")))
+    assert code == 2 and "Chrome is not configured" in out["error"]["message"]
+    assert not any("reddit_chrome" in (item.get("raw") or {}) for item in out["items"])

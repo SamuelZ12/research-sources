@@ -25,7 +25,7 @@ This page has the full command syntax, what each source needs, and what each sou
 | `appstore` | Nothing. Apple's public storefront review feed can lag by a day or two |
 | `linkedin` | Nothing |
 | `instagram` | [Ego Lite](https://lite.ego.app/) running with `ego-browser` on PATH. `--download` also needs `curl` |
-| `reddit` | [Ego Lite](https://lite.ego.app/) running, with its `ego-browser` command on your `PATH`, for search, share links and live thread reads. Without it, `reddit read` uses the Arctic Shift archive and needs nothing |
+| `reddit` | For search, share links and live thread reads: [Ego Lite](https://lite.ego.app/) running, with its `ego-browser` command on your `PATH`, or Google Chrome after `rsrc reddit connect` (the `reddit-chrome` backend, experimental, which also runs on Linux, where Ego Lite does not). Without either, `reddit read` uses the Arctic Shift archive and needs nothing |
 
 On a Mac with Homebrew: `brew install yt-dlp deno`.
 
@@ -35,7 +35,7 @@ Optional: [`vidscribe`](https://github.com/SamuelZ12/vidscribe) (Apple Silicon) 
 
 `rsrc check hn appstore` makes one request to each of the two channels. Read `meta.sources` for each outcome, even on exit 0.
 
-A bare `rsrc check` probes the default channels: a public LinkedIn post, HN's front page, Apple's app catalog, and YouTube metadata through `yt-dlp`. It checks X configuration and the local Ego Lite connection without visiting X or Reddit; without Ego Lite, it reads one archived Reddit thread from Arctic Shift instead. `--live-x` adds a public post read and, if configured in the search order, a FxTwitter search. `--live-reddit` adds one Reddit search page in Ego Lite.
+A bare `rsrc check` probes the default channels: a public LinkedIn post, HN's front page, Apple's app catalog, and YouTube metadata through `yt-dlp`. It checks X configuration and the local Ego Lite connection without visiting X or Reddit; without Ego Lite, it checks the saved Chrome connection locally, or with neither reads one archived Reddit thread from Arctic Shift. `--live-x` adds a public post read and, if configured in the search order, a FxTwitter search. `--live-reddit` adds one Reddit search page in Ego Lite or the rsrc Chrome window.
 
 ## X
 
@@ -60,6 +60,10 @@ Add `--with-comments` after a search query for up to three readable top-level co
 `rsrc reddit read` uses Ego Lite when `ego-browser` is on your `PATH`, and the [Arctic Shift](https://github.com/ArthurHeitmann/arctic_shift) archive otherwise or with `--backend arctic-shift`. An archive thread read sends up to two requests to `arctic-shift.photon-reddit.com` and none to Reddit. It returns the post, then up to 200 archived comments ranked by archived score. Scores and comment counts are the archive's snapshot; `meta.notes` gives the capture time and how many comments the archive supplied. Content the archive marks deleted or removed is shown as a placeholder. On both routes, post and comment text is Markdown with link and image addresses, and a post's gallery images, image, video or link address comes first. Search and `/s/` share links need Ego Lite. The archive sets its rate limits by load and makes no uptime promise.
 
 A comment permalink makes `reddit read` return the post and the linked comment first. Ego Lite includes ancestors and replies shown on the permalink page. Arctic Shift includes archived replies and can spend one extra request checking an empty branch. The linked comment has `raw.linked: true` and is included even with `--comments 0`.
+
+### Reddit through Google Chrome (experimental)
+
+`rsrc reddit connect` opens the dedicated rsrc Chrome profile (the one `rsrc x connect` uses) at Reddit's login page. Sign in there once. Search and live reads then use that window when Ego Lite is not installed, or with `--backend reddit-chrome`. The setting is saved in `reddit-chrome.json` beside the X env file, apart from `x-chrome.json`, so connecting Reddit never changes X search and `rsrc x connect` never changes Reddit. `--cdp ENDPOINT` connects to a Chrome you already run. Reddit shows a logged-out or headless browser a "Prove your humanity" page, which `rsrc` reports as `blocked`; open the URL in the rsrc Chrome profile, complete the check, then rerun once. `--with-comments` threads load one after another, not in parallel.
 
 ## YouTube
 

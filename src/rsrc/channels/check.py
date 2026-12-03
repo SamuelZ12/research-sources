@@ -41,7 +41,7 @@ def register(subparsers) -> None:
                              "run one FxTwitter search (no login; 1 request for the read, up to 4 when it "
                              "has to retry, and 1 for the search)")
     parser.add_argument("--live-reddit", action="store_true",
-                        help="also load one Reddit search page in Ego (1 page load, in your browser)")
+                        help="also load one Reddit search page in Ego or the rsrc Chrome window (1 page load, in your browser)")
     parser.set_defaults(run=run, action="check")
 
 
@@ -241,13 +241,16 @@ def probe_reddit(ctx, live: bool, attempts: list) -> tuple[str, dict]:
         result = (ctx.runner or proc.run)(["ego-browser", "nodejs", "-e", REDDIT_PROBE], REDDIT_PROBE_TIMEOUT)
     except proc.Missing:
         attempts.append(env.attempt(rc.BACKEND, "config"))
+        if auth.chrome_settings_path(ctx.environ, rc.CHROME_BACKEND).exists():
+            return probe_reddit_chrome(ctx, live, attempts)
         if live:
-            raise _Failed("config", "Reddit search requires Ego Lite; ego-browser was not found") from None
+            raise _Failed("config", "Reddit search requires Ego Lite or Google Chrome (rsrc reddit connect); "
+                                    "ego-browser was not found and Chrome is not configured") from None
         read = reddit_archive.read(ctx, {"post": ARCHIVE_REDDIT_POST, "sort": "top", "comments": 1},
                                    ARCHIVE_REDDIT_POST)
         attempts.extend(read["meta"]["attempts"])
         raw = {"ego_browser": "missing", "thread_read": read["backend"] if read["ok"] else None}
-        search_requirement = "Reddit search requires Ego Lite"
+        search_requirement = "Reddit search requires Ego Lite or Google Chrome (rsrc reddit connect)"
         if read["error"]:
             raise _Failed(read["error"]["code"], f"{read['error']['message']}. {search_requirement}. ", raw)
         return f"Thread reads work through the Arctic Shift archive. {search_requirement}.", raw
@@ -274,6 +277,39 @@ def probe_reddit(ctx, live: bool, attempts: list) -> tuple[str, dict]:
         attempts[-1]["outcome"] = "upstream_error"
         raise _Failed("upstream_error", f"Reddit search for {LIVE_REDDIT_QUERY!r} returned no results", raw)
     return "ego-browser answered; one Reddit search page read (1 page load in Ego)", raw
+
+
+def probe_reddit_chrome(ctx, live: bool, attempts: list) -> tuple[str, dict]:
+    """Without Ego Lite but with a saved Chrome connection: check the endpoint locally, or, when live,
+    read one search page through it. A managed Chrome that is not running is fine: commands start it."""
+    raw = {"ego_browser": "missing", "reddit_chrome": {"configured": True, "reachable": None}, "live": None}
+    try:
+        endpoint, managed = auth.chrome_settings(ctx.environ, rc.CHROME_BACKEND)
+        if managed:
+            raw["reddit_chrome"]["reachable"] = bool(connection.active(connection.profile_path(ctx.environ)))
+        else:
+            chrome.discover(endpoint)
+            raw["reddit_chrome"]["reachable"] = True
+    except auth.CookieError as e:  # its message already names rsrc reddit connect
+        raw["reddit_chrome"]["reachable"] = False
+        raise _Failed("config", str(e), raw) from None
+    except chrome.ChromeError as e:
+        raw["reddit_chrome"]["reachable"] = False
+        raise _Failed("config", f"{e} Rerun rsrc reddit connect.", raw) from None
+    state = ("Chrome endpoint reachable" if raw["reddit_chrome"]["reachable"]
+             else "the dedicated Chrome is not running; the next Reddit command starts it")
+    if not live:
+        return f"Reddit search and live reads use Google Chrome (reddit-chrome); {state} (no Reddit request made)", raw
+    search = rc.run_search(SimpleNamespace(query=LIVE_REDDIT_QUERY, subreddit=None, time="month",
+                                           sort="relevance", limit=1, backend=rc.CHROME_BACKEND), ctx)
+    attempts.extend(search["meta"]["attempts"])
+    raw["live"] = {"query": LIVE_REDDIT_QUERY, "posts": len(search["items"])}
+    if search["error"]:
+        raise _Failed(search["error"]["code"], search["error"]["message"], raw)
+    if not search["items"]:
+        attempts[-1]["outcome"] = "upstream_error"
+        raise _Failed("upstream_error", f"Reddit search for {LIVE_REDDIT_QUERY!r} returned no results", raw)
+    return "Google Chrome answered; one Reddit search page read (1 page load in the rsrc Chrome window)", raw
 
 
 # --- hn ----------------------------------------------------------------------------
