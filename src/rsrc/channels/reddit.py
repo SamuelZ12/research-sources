@@ -31,7 +31,7 @@ from rsrc.http import Client, NetworkError
 
 CHANNEL = "reddit"
 BACKEND = "ego-browser"
-CHROME_BACKEND = "reddit-chrome"
+CHROME_BACKEND = reddit_chrome.BACKEND
 LIVE_BACKENDS = (BACKEND, CHROME_BACKEND)
 SOURCE = "reddit"
 BASE = "https://www.reddit.com"
@@ -110,14 +110,15 @@ def register(subparsers) -> None:
 def run_connect(args, ctx) -> dict:
     try:
         if args.cdp is None:
-            endpoint, _ = connection.managed_browser(ctx.environ, signin=True, url=reddit_chrome.LOGIN_URL)
+            endpoint, _ = connection.managed_browser(ctx.environ, signin=True, url=reddit_chrome.LOGIN_URL,
+                                                     backend=CHROME_BACKEND)
             note = ("Sign in to Reddit in the dedicated Chrome window, then run rsrc reddit search. "
-                    "rsrc x search uses the same window, so sign in to X there too if you want X search.")
+                    "X search is unchanged; rsrc x connect uses the same window if you want it for X too.")
         else:
             endpoint = args.cdp
             chrome.discover(endpoint)
             note = "Connected to Google Chrome. Reddit search uses the Reddit login in that profile."
-        connection.save(ctx.environ, endpoint, args.cdp is None)
+        connection.save(ctx.environ, endpoint, args.cdp is None, CHROME_BACKEND)
     except (chrome.ChromeError, CookieError) as e:
         return env.envelope(CHANNEL, "connect", {}, CHROME_BACKEND, error=env.error("config", str(e)))
     except OSError:
@@ -132,7 +133,7 @@ def live_backend(ctx) -> str | None:
     if which("ego-browser"):
         return BACKEND
     try:
-        if x_auth.chrome_settings(ctx.environ):
+        if x_auth.chrome_settings(ctx.environ, CHROME_BACKEND):
             return CHROME_BACKEND
     except CookieError:
         return CHROME_BACKEND  # unreadable settings fail with `config` when the command runs
@@ -214,6 +215,7 @@ def with_comments(ctx, input_, posts, meta, count, backend=BACKEND):
     items, failed = [], []
     meta["failed"] = failed
     stop = None
+    requested = 0
     if urls:
         batch, problem, attempt = _load(ctx, {
             "action": "batch", "urls": urls, "block_markers": checks.BLOCK_MARKERS,
@@ -226,6 +228,7 @@ def with_comments(ctx, input_, posts, meta, count, backend=BACKEND):
                 rows[index] = {"error": problem[0], "message": problem[1]}
         else:
             rows.update(zip(indexes, batch["rows"], strict=True))
+            requested = batch["loads"]
 
     for index, post in enumerate(posts):
         post["raw"]["kind"] = "post"
@@ -234,7 +237,9 @@ def with_comments(ctx, input_, posts, meta, count, backend=BACKEND):
             continue
         row = rows[index]
         if row.get("cancelled"):
-            meta["attempts"].append(env.attempt(backend, "cancelled", 1))
+            # Ego Lite opens every thread at once, so a cancelled one was requested; Chrome loads
+            # them in turn and never navigates to a thread after the batch stopped.
+            meta["attempts"].append(env.attempt(backend, "cancelled", 1 if backend == BACKEND else 0))
             continue
         if "error" in row:
             reason = row["error"]
@@ -258,8 +263,9 @@ def with_comments(ctx, input_, posts, meta, count, backend=BACKEND):
             failed.append({"input": post["url"] or post["id"], "code": code, "message": message})
             if code in ("blocked", "rate_limited", "auth_failed"):
                 stop = env.error(code, message)
+                pages = "thread page had" if requested == 1 else "thread pages had"
                 meta.setdefault("notes", []).append(
-                    f"{len(urls)} thread pages had already been requested when Reddit stopped the batch")
+                    f"{requested} {pages} already been requested when Reddit stopped the batch")
     if failed and not stop and len(failed) == len(selected):
         stop = env.error(failed[0]["code"], failed[0]["message"])
     return env.envelope(CHANNEL, "search", input_, backend, items, meta=meta, error=stop)
@@ -542,7 +548,8 @@ def _load_chrome(ctx, input_: dict) -> tuple[dict | None, tuple[str, str] | None
     if input_["action"] != "batch" and not page.get("posts") and not page.get("post") and \
             checks.is_block_page(page.get("title"), page.get("page_text")):
         message = (f"Reddit showed a human check or block page at {page.get('url') or 'the page'}. "
-                   "Complete it in the rsrc Chrome window if it asks you to, then rerun once.")
+                   "If it is a check, open it in the rsrc Chrome profile (rsrc reddit connect opens that "
+                   "window), complete the check, then rerun once.")
         return None, ("blocked", message), env.attempt(CHROME_BACKEND, "blocked", page.get("loads"), ms)
     _render(page)
     return page, None, env.attempt(CHROME_BACKEND, "ok", page.get("loads"), ms)

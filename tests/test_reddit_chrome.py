@@ -129,7 +129,7 @@ def test_page_functions_are_extracted_from_the_ego_script():
 
 
 def test_search_maps_like_the_ego_route(run):
-    connection.save({}, ADDRESS, False)
+    connection.save({}, ADDRESS, False, "reddit-chrome")
     code, ego = run(
         ["search", "claude code"], ego=FakeEgo(printed(SEARCH)), has_ego=True
     )
@@ -145,7 +145,7 @@ def test_search_maps_like_the_ego_route(run):
 
 
 def test_read_maps_like_the_ego_route(run):
-    connection.save({}, ADDRESS, False)
+    connection.save({}, ADDRESS, False, "reddit-chrome")
     thread = {"post": THREAD["post"], "comments": THREAD["comments"]}
     code, ego = run(["read", "1xootop"], ego=FakeEgo(printed(THREAD)), has_ego=True)
     assert code == 0
@@ -156,7 +156,7 @@ def test_read_maps_like_the_ego_route(run):
 
 
 def test_with_comments_reads_threads_in_turn(run):
-    connection.save({}, ADDRESS, False)
+    connection.save({}, ADDRESS, False, "reddit-chrome")
     first = SEARCH["posts"][0]["context"]["post"]["id"]
     best = best_thread()
     pages = {"/search/": (state_of(SEARCH), SEARCH["posts"], None)}
@@ -185,17 +185,17 @@ def test_with_comments_reads_threads_in_turn(run):
 
 
 def test_human_check_is_blocked_not_empty(run):
-    connection.save({}, ADDRESS, False)
+    connection.save({}, ADDRESS, False, "reddit-chrome")
     code, out = run(["search", "q"], FakeTab({"/search/": (HUMAN_CHECK, [], None)}))
     assert code == 1 and not out["ok"] and out["items"] == []
     assert (
         out["error"]["code"] == "blocked"
-        and "rsrc Chrome window" in out["error"]["message"]
+        and "open it in the rsrc Chrome profile" in out["error"]["message"]
     )
 
 
 def test_stale_document_times_out_instead_of_reading_it(run, monkeypatch):
-    connection.save({}, ADDRESS, False)
+    connection.save({}, ADDRESS, False, "reddit-chrome")
     monkeypatch.setattr(reddit_chrome, "NAVIGATE_TIMEOUT", 0)
     tab = FakeTab(
         {"/search/": (state_of(SEARCH), SEARCH["posts"], None)}, new_document=False
@@ -217,7 +217,7 @@ def test_default_backend_order(run):
     code, out = run(["search", "q"], ego=FakeEgo(proc.Missing("ego-browser not found")))
     assert code == 2 and "rsrc reddit connect" in out["error"]["message"]
     # Chrome connected: search uses it without --backend.
-    connection.save({}, ADDRESS, False)
+    connection.save({}, ADDRESS, False, "reddit-chrome")
     code, out = run(["search", "q"], search_tab())
     assert code == 0 and out["backend"] == "reddit-chrome"
     # Ego installed wins.
@@ -236,8 +236,8 @@ def test_unconfigured_chrome_is_a_config_error(run):
 def test_connect_opens_reddit_login_and_saves_settings(run, monkeypatch):
     opened = {}
 
-    def managed(environ, signin=False, url=None):
-        opened.update(signin=signin, url=url)
+    def managed(environ, signin=False, url=None, backend=None):
+        opened.update(signin=signin, url=url, backend=backend)
         return ADDRESS, True
 
     monkeypatch.setattr(connection, "managed_browser", managed)
@@ -245,12 +245,26 @@ def test_connect_opens_reddit_login_and_saves_settings(run, monkeypatch):
     assert (
         code == 0
         and out["ok"]
-        and opened == {"signin": True, "url": "https://www.reddit.com/login/"}
+        and opened == {"signin": True, "url": "https://www.reddit.com/login/", "backend": "reddit-chrome"}
     )
-    assert json.loads(auth.chrome_settings_path({}).read_text(encoding="utf-8")) == {
-        "backend": "x-chrome",
+    assert json.loads(auth.chrome_settings_path({}, "reddit-chrome").read_text(encoding="utf-8")) == {
+        "backend": "reddit-chrome",
         "managed_endpoint": ADDRESS,
     }
+    # X keeps its own setting: connecting Reddit leaves x search where it was.
+    assert not auth.chrome_settings_path({}).exists() and auth.load_search_order({}) == ("fxtwitter",)
+
+
+def test_x_connect_leaves_reddit_on_its_own_setting(run, monkeypatch):
+    def no_launch(*args, **kwargs):
+        raise AssertionError("must not start Chrome")
+
+    monkeypatch.setattr(connection, "managed_browser", no_launch)
+    connection.save({}, ADDRESS, False)
+    assert auth.load_search_order({}) == ("x-chrome",)  # positive control: X did switch
+    code, out = run(["search", "q"], ego=FakeEgo(proc.Missing("ego-browser not found")))
+    assert code == 2 and "rsrc reddit connect" in out["error"]["message"]
+    assert reddit.live_backend(cli.Context(environ={})) is None
 
 
 def test_connect_reports_missing_chrome(run, monkeypatch):
@@ -261,12 +275,14 @@ def test_connect_reports_missing_chrome(run, monkeypatch):
         code == 2
         and out["error"]["code"] == "config"
         and "not installed" in out["error"]["message"]
+        and "rsrc reddit connect" in out["error"]["message"]
+        and "rsrc x connect" not in out["error"]["message"]
     )
-    assert not auth.chrome_settings_path({}).exists()
+    assert not auth.chrome_settings_path({}, "reddit-chrome").exists()
 
 
 def test_chrome_error_mid_read_is_reported(run):
-    connection.save({}, ADDRESS, False)
+    connection.save({}, ADDRESS, False, "reddit-chrome")
 
     class Broken(FakeTab):
         def evaluate(self, expression):
@@ -277,3 +293,42 @@ def test_chrome_error_mid_read_is_reported(run):
     tab = Broken({"/search/": (state_of(SEARCH), SEARCH["posts"], None)})
     code, out = run(["search", "q"], tab)
     assert code == 1 and out["error"]["code"] == "upstream_error" and tab.exited
+
+
+def thread_pages(posts, failing=None):
+    pages = {}
+    for record in posts:
+        post_id = record["context"]["post"]["id"]
+        state = {"url": "https://www.reddit.com/c", "title": "", "page_text": "", "status": 200, "search_page": False}
+        pages[f"/comments/{post_id[3:]}/"] = (failing, [], None) if post_id == failing_id(posts, failing) \
+            else (state, [], best_thread(post_id))
+    return pages
+
+
+def failing_id(posts, failing):
+    return posts[0]["context"]["post"]["id"] if failing else None
+
+
+def test_batch_stopped_on_first_thread_counts_one_request(run):
+    connection.save({}, ADDRESS, False, "reddit-chrome")
+    pages = {"/search/": (state_of(SEARCH), SEARCH["posts"], None), **thread_pages(SEARCH["posts"][:5], HUMAN_CHECK)}
+    tab = FakeTab(pages)
+    code, out = run(["search", "q", "--with-comments", "5"], tab)
+    assert code == 1 and out["error"]["code"] == "blocked"
+    assert len(tab.navigations) == 2  # the search page and the first thread, nothing after
+    search, *threads = out["meta"]["attempts"]
+    assert search["outcome"] == "ok" and sum(a["requests"] for a in threads) == 1
+    assert out["meta"]["notes"][-1] == "1 thread page had already been requested when Reddit stopped the batch"
+
+
+def test_batch_times_each_thread_from_its_own_navigation():
+    ticks = iter(range(10_000))
+    tab = FakeTab(thread_pages(SEARCH["posts"][:3]))
+    urls = [f"https://www.reddit.com/comments/{r['context']['post']['id'][3:]}/" for r in SEARCH["posts"][:3]]
+    result = reddit_chrome.batch(tab, {"urls": urls, "block_markers": [], "rate_markers": [],
+                                       "attrs": {"post": [], "comment": [], "preview": True}},
+                                 sleep=lambda s: None, clock=lambda: next(ticks))
+    assert result["loads"] == 3 and all("page" in r for r in result["rows"])
+    # Every thread takes the same number of clock reads, so per-thread times are equal;
+    # timed from the start of the batch they would grow.
+    assert len({r["ms"] for r in result["rows"]}) == 1

@@ -8,17 +8,17 @@ import time
 from pathlib import Path
 
 from rsrc import chrome
-from rsrc.channels.x.auth import CookieError, chrome_settings, chrome_settings_path
+from rsrc.channels.x.auth import CHROME_CONNECT, CookieError, chrome_settings, chrome_settings_path
 
 ORIGIN = "https://x.com"
 STARTED = "Started Google Chrome with the dedicated rsrc profile."
 
 
-def save(environ, endpoint, managed):
-    path = chrome_settings_path(environ)
+def save(environ, endpoint, managed, backend="x-chrome"):
+    path = chrome_settings_path(environ, backend)
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False) as f:
-        json.dump({"backend": "x-chrome", "managed_endpoint" if managed else "endpoint": endpoint}, f)
+        json.dump({"backend": backend, "managed_endpoint" if managed else "endpoint": endpoint}, f)
     os.replace(f.name, path)
 
 
@@ -48,14 +48,14 @@ def profile_path(environ):
     return Path(environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "rsrc/chrome-profile"
 
 
-def managed_browser(environ, signin=False, url=ORIGIN):
+def managed_browser(environ, signin=False, url=ORIGIN, backend="x-chrome"):
     profile = profile_path(environ)
     endpoint = active(profile)
     if endpoint and not signin:
         return endpoint, False
     binary = executable()
     if not binary:
-        raise CookieError("Google Chrome is not installed. Install Google Chrome, then run rsrc x connect.")
+        raise CookieError(f"Google Chrome is not installed. Install Google Chrome, then run {CHROME_CONNECT[backend]}.")
     profile.mkdir(mode=0o700, parents=True, exist_ok=True)
     args = [binary, f"--user-data-dir={profile.absolute()}", "--remote-debugging-address=127.0.0.1",
             "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
@@ -69,14 +69,14 @@ def managed_browser(environ, signin=False, url=ORIGIN):
     raise chrome.ChromeError(chrome.UNREACHABLE)
 
 
-def resolve(environ):
-    config = chrome_settings(environ)
+def resolve(environ, backend="x-chrome"):
+    config = chrome_settings(environ, backend)
     if not config:
-        raise CookieError("Chrome is not configured. Run rsrc x connect.")
+        raise CookieError(f"Chrome is not configured. Run {CHROME_CONNECT[backend]}.")
     endpoint, managed = config
     if managed:
-        ready, started = managed_browser(environ)
+        ready, started = managed_browser(environ, backend=backend)
         if ready != endpoint:
-            save(environ, ready, True)
+            save(environ, ready, True, backend)
         return ready, started
     return endpoint, False

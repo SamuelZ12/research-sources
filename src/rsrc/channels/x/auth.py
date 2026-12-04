@@ -54,14 +54,19 @@ FX_BACKEND = "fxtwitter"
 BACKENDS = (FX_BACKEND, "x-graphql", "x-browser", "x-chrome")
 
 
-def chrome_settings_path(environ):
-    return cookie_file(environ).with_name("x-chrome.json")
+# X and Reddit share the dedicated Chrome profile but each keeps its own setting, so
+# connecting one channel never switches the other's backend.
+CHROME_CONNECT = {"x-chrome": "rsrc x connect", "reddit-chrome": "rsrc reddit connect"}
 
 
-def chrome_settings(environ):
+def chrome_settings_path(environ, backend="x-chrome"):
+    return cookie_file(environ).with_name(f"{backend}.json")
+
+
+def chrome_settings(environ, backend="x-chrome"):
     try:
-        doc = json.loads(chrome_settings_path(environ).read_text(encoding="utf-8"))
-        if doc["backend"] == "x-chrome":
+        doc = json.loads(chrome_settings_path(environ, backend).read_text(encoding="utf-8"))
+        if doc["backend"] == backend:
             for key in ("managed_endpoint", "endpoint"):
                 if set(doc) == {"backend", key} and isinstance(doc[key], str):
                     chrome.address(doc[key], "http")
@@ -70,7 +75,7 @@ def chrome_settings(environ):
         return None
     except (OSError, ValueError, KeyError, TypeError, chrome.ChromeError):
         pass
-    raise CookieError("Invalid Chrome connection settings. Run rsrc x connect again.")
+    raise CookieError(f"Invalid Chrome connection settings. Run {CHROME_CONNECT[backend]} again.")
 
 
 def load_search_order(environ) -> tuple[str, ...]:

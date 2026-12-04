@@ -17,6 +17,7 @@ from rsrc.channels.x import connection
 from rsrc.channels.x.auth import CookieError
 
 PAGE_SCRIPT = Path(__file__).with_name("reddit_page.js")
+BACKEND = "reddit-chrome"
 LOGIN_URL = "https://www.reddit.com/login/"
 UNIT = '[data-testid="sdui-post-unit"]'
 NAVIGATE_TIMEOUT = 30
@@ -48,11 +49,9 @@ def call(name, *args) -> str:
 def open_tab(environ, notes):
     """An entered chrome.Tab on the configured Chrome, or Failure("config")."""
     try:
-        endpoint, started = connection.resolve(environ)
+        endpoint, started = connection.resolve(environ, BACKEND)
     except CookieError as e:
-        raise Failure(
-            "config", str(e).replace("rsrc x connect", "rsrc reddit connect")
-        ) from None
+        raise Failure("config", str(e)) from None
     except chrome.ChromeError as e:
         raise Failure("config", str(e)) from None
     except OSError:
@@ -203,9 +202,11 @@ def batch(tab, input_, sleep, clock) -> dict:
         f"({function('readThread')})({json.dumps(input_['attrs'])}));"
         "return state; })()"
     )
-    started = clock()
     rows = [{"cancelled": True} for _ in input_["urls"]]
+    navigated = 0
     for index, url in enumerate(input_["urls"]):
+        started = clock()  # each thread is timed from its own navigation
+        navigated += 1
         try:
             navigate(tab, url, sleep, clock)
             row, wall = None, False
@@ -250,4 +251,5 @@ def batch(tab, input_, sleep, clock) -> dict:
         rows[index] = {**row, "ms": int((clock() - started) * 1000)}
         if wall:
             break
-    return {"loads": len(input_["urls"]), "rows": rows}
+    # Threads after a block were never navigated, so they are not counted as requested.
+    return {"loads": navigated, "rows": rows}
