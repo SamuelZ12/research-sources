@@ -585,6 +585,8 @@ def test_reddit_with_chrome_checks_the_endpoint_without_a_reddit_request(rsrc, e
     item = out["items"][0]
     assert item["raw"] == {"ego_browser": "missing", "reddit_chrome": {"configured": True, "reachable": True}, "live": None}
     assert "reddit-chrome" in item["text"] and "no Reddit request made" in item["text"]
+    assert [(a["backend"], a["outcome"]) for a in out["meta"]["attempts"]] == [("ego-browser", "config"),
+                                                                              ("reddit-chrome", "ok")]
 
 
 def test_reddit_with_a_stopped_managed_chrome_is_still_ok(rsrc, environ, monkeypatch):
@@ -607,6 +609,33 @@ def test_reddit_with_an_unreachable_chrome_endpoint_is_config(rsrc, environ, mon
     code, out = rsrc(["reddit"], environ=environ, runner=FakeRunner(proc.Missing("ego-browser")))
     assert code == 2 and out["meta"]["sources"] == {"reddit": "config"}
     assert "rsrc reddit connect" in out["error"]["message"]
+    assert out["meta"]["attempts"][-1]["backend"] == "reddit-chrome"
+    assert out["meta"]["attempts"][-1]["outcome"] == "config"
+
+
+def test_reddit_with_unreadable_chrome_settings_is_config(rsrc, environ):
+    from rsrc.channels.x import auth
+    path = auth.chrome_settings_path(environ, "reddit-chrome")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("not json", encoding="utf-8")
+    code, out = rsrc(["reddit"], environ=environ, runner=FakeRunner(proc.Missing("ego-browser")))
+    assert code == 2 and out["meta"]["sources"] == {"reddit": "config"}
+    assert "rsrc reddit connect" in out["error"]["message"]
+    assert [(a["backend"], a["outcome"]) for a in out["meta"]["attempts"]] == [("ego-browser", "config"),
+                                                                              ("reddit-chrome", "config")]
+    assert out["items"][0]["raw"]["reddit_chrome"] == {"configured": True, "reachable": None}
+
+
+def test_live_reddit_marks_a_started_managed_chrome_reachable(rsrc, environ, monkeypatch):
+    from rsrc.channels import reddit_chrome
+    from rsrc.channels.x import connection
+    from test_reddit_chrome import search_tab
+    connection.save(environ, CHROME, True, "reddit-chrome")
+    monkeypatch.setattr(connection, "active", lambda profile: None)
+    monkeypatch.setattr(reddit_chrome, "SCROLL_TIMEOUT", 0)
+    monkeypatch.setattr(reddit_chrome, "open_tab", lambda environ, notes: search_tab())
+    code, out = rsrc(["reddit", "--live-reddit"], environ=environ, runner=FakeRunner(proc.Missing("ego-browser")))
+    assert code == 0 and out["items"][0]["raw"]["reddit_chrome"]["reachable"] is True
 
 
 def test_live_reddit_reads_one_search_page_through_chrome(rsrc, environ, monkeypatch):

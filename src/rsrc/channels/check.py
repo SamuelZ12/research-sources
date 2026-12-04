@@ -33,7 +33,8 @@ def register(subparsers) -> None:
                                                "and the App Store catalog, and read YouTube "
                                                "metadata with yt-dlp. X setup and Ego Lite "
                                                "are checked locally unless their live flag is set. Without Ego Lite, "
-                                               "Reddit check verifies one archived thread. Name instagram to probe FastDL.")
+                                               "Reddit check uses the saved Chrome connection, else verifies one "
+                                               "archived thread. Name instagram to probe FastDL.")
     parser.add_argument("channels", nargs="*", type=_channel_name, metavar="CHANNEL",
                         help=f"channels to check: {', '.join(NAMES)} (default: all except instagram)")
     parser.add_argument("--live-x", action="store_true",
@@ -41,7 +42,7 @@ def register(subparsers) -> None:
                              "run one FxTwitter search (no login; 1 request for the read, up to 4 when it "
                              "has to retry, and 1 for the search)")
     parser.add_argument("--live-reddit", action="store_true",
-                        help="also load one Reddit search page in Ego or the rsrc Chrome window (1 page load, in your browser)")
+                        help="also load one Reddit search page in Ego or the configured Chrome (1 page load, in your browser)")
     parser.set_defaults(run=run, action="check")
 
 
@@ -241,8 +242,15 @@ def probe_reddit(ctx, live: bool, attempts: list) -> tuple[str, dict]:
         result = (ctx.runner or proc.run)(["ego-browser", "nodejs", "-e", REDDIT_PROBE], REDDIT_PROBE_TIMEOUT)
     except proc.Missing:
         attempts.append(env.attempt(rc.BACKEND, "config"))
-        if auth.chrome_settings_path(ctx.environ, rc.CHROME_BACKEND).exists():
-            return probe_reddit_chrome(ctx, live, attempts)
+        try:
+            settings = auth.chrome_settings(ctx.environ, rc.CHROME_BACKEND)
+        except auth.CookieError as e:  # its message already names rsrc reddit connect
+            attempts.append(env.attempt(rc.CHROME_BACKEND, "config"))
+            raise _Failed("config", str(e), {"ego_browser": "missing",
+                                             "reddit_chrome": {"configured": True, "reachable": None},
+                                             "live": None}) from None
+        if settings:
+            return probe_reddit_chrome(ctx, settings, live, attempts)
         if live:
             raise _Failed("config", "Reddit search requires Ego Lite or Google Chrome (rsrc reddit connect); "
                                     "ego-browser was not found and Chrome is not configured") from None
@@ -279,26 +287,26 @@ def probe_reddit(ctx, live: bool, attempts: list) -> tuple[str, dict]:
     return "ego-browser answered; one Reddit search page read (1 page load in Ego)", raw
 
 
-def probe_reddit_chrome(ctx, live: bool, attempts: list) -> tuple[str, dict]:
+def probe_reddit_chrome(ctx, settings: tuple[str, bool], live: bool, attempts: list) -> tuple[str, dict]:
     """Without Ego Lite but with a saved Chrome connection: check the endpoint locally, or, when live,
     read one search page through it. A managed Chrome that is not running is fine: commands start it."""
+    endpoint, managed = settings
     raw = {"ego_browser": "missing", "reddit_chrome": {"configured": True, "reachable": None}, "live": None}
+    started = time.monotonic()
     try:
-        endpoint, managed = auth.chrome_settings(ctx.environ, rc.CHROME_BACKEND)
         if managed:
             raw["reddit_chrome"]["reachable"] = bool(connection.active(connection.profile_path(ctx.environ)))
         else:
             chrome.discover(endpoint)
             raw["reddit_chrome"]["reachable"] = True
-    except auth.CookieError as e:  # its message already names rsrc reddit connect
-        raw["reddit_chrome"]["reachable"] = False
-        raise _Failed("config", str(e), raw) from None
     except chrome.ChromeError as e:
         raw["reddit_chrome"]["reachable"] = False
+        attempts.append(env.attempt(rc.CHROME_BACKEND, "config", ms=env.elapsed_ms(started)))
         raise _Failed("config", f"{e} Rerun rsrc reddit connect.", raw) from None
-    state = ("Chrome endpoint reachable" if raw["reddit_chrome"]["reachable"]
-             else "the dedicated Chrome is not running; the next Reddit command starts it")
     if not live:
+        attempts.append(env.attempt(rc.CHROME_BACKEND, "ok", ms=env.elapsed_ms(started)))
+        state = ("Chrome endpoint reachable" if raw["reddit_chrome"]["reachable"]
+                 else "the dedicated Chrome is not running; the next Reddit command starts it")
         return f"Reddit search and live reads use Google Chrome (reddit-chrome); {state} (no Reddit request made)", raw
     search = rc.run_search(SimpleNamespace(query=LIVE_REDDIT_QUERY, subreddit=None, time="month",
                                            sort="relevance", limit=1, backend=rc.CHROME_BACKEND), ctx)
@@ -306,10 +314,11 @@ def probe_reddit_chrome(ctx, live: bool, attempts: list) -> tuple[str, dict]:
     raw["live"] = {"query": LIVE_REDDIT_QUERY, "posts": len(search["items"])}
     if search["error"]:
         raise _Failed(search["error"]["code"], search["error"]["message"], raw)
+    raw["reddit_chrome"]["reachable"] = True  # the page loaded, starting a stopped managed Chrome if needed
     if not search["items"]:
         attempts[-1]["outcome"] = "upstream_error"
         raise _Failed("upstream_error", f"Reddit search for {LIVE_REDDIT_QUERY!r} returned no results", raw)
-    return "Google Chrome answered; one Reddit search page read (1 page load in the rsrc Chrome window)", raw
+    return "Google Chrome answered; one Reddit search page read (1 page load in the configured Chrome)", raw
 
 
 # --- hn ----------------------------------------------------------------------------

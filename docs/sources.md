@@ -35,7 +35,7 @@ Optional: [`vidscribe`](https://github.com/SamuelZ12/vidscribe) (Apple Silicon) 
 
 `rsrc check hn appstore` makes one request to each of the two channels. Read `meta.sources` for each outcome, even on exit 0.
 
-A bare `rsrc check` probes the default channels: a public LinkedIn post, HN's front page, Apple's app catalog, and YouTube metadata through `yt-dlp`. It checks X configuration and the local Ego Lite connection without visiting X or Reddit; without Ego Lite, it checks the saved Chrome connection locally, or with neither reads one archived Reddit thread from Arctic Shift. `--live-x` adds a public post read and, if configured in the search order, a FxTwitter search. `--live-reddit` adds one Reddit search page in Ego Lite or the rsrc Chrome window.
+A bare `rsrc check` probes the default channels: a public LinkedIn post, HN's front page, Apple's app catalog, and YouTube metadata through `yt-dlp`. It checks X configuration and the local Ego Lite connection without visiting X or Reddit; without Ego Lite, it checks the saved Chrome connection locally, or with neither reads one archived Reddit thread from Arctic Shift. `--live-x` adds a public post read and, if configured in the search order, a FxTwitter search. `--live-reddit` adds one Reddit search page in Ego Lite or the configured Chrome.
 
 ## X
 
