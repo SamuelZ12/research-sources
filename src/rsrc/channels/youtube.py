@@ -507,10 +507,10 @@ def _fetch_vtt(ytdlp: _YtDlp, target: str, agent: str | None) -> str:
         raise _DirectFailed("network_error", "YouTube caption request failed") from None
     finally:
         connection.close()
-    if response.length:
-        raise _DirectFailed("upstream_error", "YouTube caption download ended early")
     if len(data) > MAX_CAPTION:
         raise _Failed("upstream_error", "YouTube caption file exceeds the size limit")
+    if response.length:
+        raise _DirectFailed("upstream_error", "YouTube caption download ended early")
     text = data.decode("utf-8-sig", errors="replace")
     if not re.match(r"^WEBVTT(?:[ \t\r\n]|$)", text):
         lower = text.lower()

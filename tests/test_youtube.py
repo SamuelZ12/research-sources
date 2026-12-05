@@ -536,7 +536,7 @@ def test_read_keeps_its_caption_file_in_a_directory_that_is_gone_afterwards(rsrc
 def caption_http(monkeypatch):
     calls = []
 
-    def serve(payload, status=200):
+    def serve(payload, status=200, unread=None):
         class Connection:
             def __init__(self, host, timeout):
                 assert host == "www.youtube.com" and 0 < timeout <= 30
@@ -548,7 +548,7 @@ def caption_http(monkeypatch):
             def getresponse(self):
                 response = io.BytesIO(payload.encode())
                 response.status = status
-                response.length = None
+                response.length = unread  # bytes of the stated Content-Length not read yet
                 return response
 
             def close(self):
@@ -584,13 +584,15 @@ def test_read_gets_only_the_chosen_vtt_from_the_first_extraction(
     assert out["items"][0]["raw"]["transcript"]["track"] == track
 
 
-@pytest.mark.parametrize("status,body,error", [
-    (429, "", "rate_limited"),
-    (200, "<html>Sign in to confirm you're not a bot</html>", "blocked"),
-    (200, "x" * (youtube.MAX_CAPTION + 1), "upstream_error"),
+@pytest.mark.parametrize("status,body,unread,error", [
+    (429, "", None, "rate_limited"),
+    (200, "<html>Sign in to confirm you're not a bot</html>", None, "blocked"),
+    (200, "x" * (youtube.MAX_CAPTION + 1), None, "upstream_error"),
+    (200, "x" * (youtube.MAX_CAPTION + 1), 99, "upstream_error"),
 ])
-def test_failed_direct_caption_get_returns_an_error_without_a_retry(rsrc, caption_http, status, body, error):
-    calls = caption_http(body, status)
+def test_failed_direct_caption_get_returns_an_error_without_a_retry(
+        rsrc, caption_http, status, body, unread, error):
+    calls = caption_http(body, status, unread)
     fake = FakeRunner(ok(with_caption_url(META_UPLOADED, "subtitles", "en")))
     code, out = rsrc(["read", UPLOADED], fake)
     assert code == 1 and out["ok"] is False and out["error"]["code"] == error
