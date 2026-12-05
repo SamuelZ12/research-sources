@@ -45,7 +45,8 @@ def execute(script):
     if proc.returncode:
         raise BrowserError("blocked", "Ego Lite is unavailable or browser control stopped. "
                            "To open it on macOS run: open -a 'ego lite'")
-    return (proc.stdout + "\n" + proc.stderr).splitlines()
+    # Split on "\n" only: JSON.stringify leaves U+2028/U+2029/U+0085 unescaped.
+    return [line.rstrip("\r") for line in (proc.stdout + "\n" + proc.stderr).split("\n")]
 
 
 def _lock(file):
@@ -135,7 +136,10 @@ class Searcher(search.Searcher):
         marked = [line[7:] for line in lines if line.startswith("RSRC_X ")]
         if len(marked) != 1:
             raise BrowserError("blocked", "Ego Lite did not return a response. Check browser control.")
-        return json.loads(marked[0])
+        try:
+            return json.loads(marked[0])
+        except ValueError:
+            raise BrowserError("upstream_error", "Ego Lite returned an invalid JSON response.") from None
 
 
 class ChromeSearcher(Searcher):
