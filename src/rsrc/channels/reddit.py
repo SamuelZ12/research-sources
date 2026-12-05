@@ -581,7 +581,10 @@ def _render(node) -> None:
 
 def _finish_abandoned(ctx, name):
     cleanup = f"const INPUT = {json.dumps({'space': name})};\n" + CLEANUP.read_text(encoding="utf-8")
-    (ctx.runner or proc.run)(["ego-browser", "nodejs", "-e", cleanup], 15)
+    try:
+        (ctx.runner or proc.run)(["ego-browser", "nodejs", "-e", cleanup], 15)
+    except (proc.Missing, proc.Timeout, OSError):
+        pass  # Best-effort cleanup; keep the original failure and any collected posts.
 
 
 def _lines(result: proc.Result) -> list[str]:

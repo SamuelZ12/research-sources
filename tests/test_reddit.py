@@ -544,6 +544,17 @@ def test_a_killed_batch_finishes_its_own_space(rsrc):
     assert fake.calls[2][0][3].endswith(reddit.CLEANUP.read_text(encoding="utf-8"))
 
 
+def test_a_cleanup_timeout_after_batch_timeout_keeps_search_posts_and_timeout_code(rsrc):
+    fake = FakeEgo(printed(SEARCH), proc.Timeout("batch slow"), proc.Timeout("cleanup slow"))
+    code, out = rsrc(["search", "q", "--with-comments", "1"], fake)
+    assert code == 1 and out["ok"] is False
+    assert out["error"]["code"] == "timeout"
+    assert "internal error" not in out["error"]["message"]
+    assert len(out["items"]) == 7
+    assert len(out["meta"]["attempts"]) == 2
+    assert out["meta"]["attempts"][-1]["outcome"] == "timeout"
+
+
 def best_thread(post_id=THREAD["post"]["attrs"]["id"]):
     return {**THREAD, "post": {**THREAD["post"], "attrs": {**THREAD["post"]["attrs"], "id": post_id}},
             "comments": [{**c, "attrs": {**c["attrs"], "postid": post_id,
