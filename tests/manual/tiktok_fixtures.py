@@ -44,11 +44,24 @@ def comment(record):
     return kept
 
 
+def read(path: Path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def main(captures: Path):
-    search = json.loads(next(captures.glob("videos-_api_search_item_full_-*.json")).read_text())
-    by_id = {item["id"]: item for item in search["item_list"]}
-    detail = json.loads((captures / "item-detail-fetch.json").read_text())
-    comments = json.loads((captures / "comment-list-fetch.json").read_text())
+    pages = [read(path) for path in sorted(captures.glob("videos-_api_search_item_full_-*.json"))]
+    if not pages:
+        sys.exit(f"no videos-_api_search_item_full_-*.json capture in {captures}")
+    by_id = {}
+    for page in pages:
+        for item in page.get("item_list") or []:
+            by_id.setdefault(item["id"], item)
+    missing = [i for i in SEARCH_IDS if i not in by_id]
+    if missing:
+        sys.exit(f"the search captures lack video(s) {', '.join(missing)}")
+    search = pages[0]
+    detail = read(captures / "item-detail-fetch.json")
+    comments = read(captures / "comment-list-fetch.json")
     rows = [comment(c) for c in comments["comments"][:COMMENTS]]
     half = COMMENTS // 2
     page = {"status_code": 0, "status_msg": "", "total": comments["total"]}
