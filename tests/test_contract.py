@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from rsrc import cli, proc
-from rsrc.channels import appstore, check, hn, instagram, linkedin, reddit, x, youtube
+from rsrc.channels import appstore, check, hn, instagram, linkedin, reddit, tiktok, x, youtube
 
 FIXTURES = Path(__file__).parent / "fixtures"
 LOGIN_WALL = (FIXTURES / "login_wall.html").read_bytes()
@@ -20,6 +20,7 @@ NOT_HTTP = {
     x: "FxTwitter's 403 and 404 carry post states, and the signed routes report 401 and 403 as auth_failed",
     reddit: "pages load in Ego; the one HTTP request reads a share-link redirect",
     instagram: "reads an HTML post preview and loads media in Ego",
+    tiktok: "TikTok's API answers are read in Ego; the one HTTP request fetches a caption file",
     youtube: "yt-dlp runs as a subprocess",
     check: "runs the probes of the other channels",
 }
@@ -145,6 +146,7 @@ LIMIT_COUNTS_PART = {
     ("x", "timeline"): "posts after the account item",
     ("appstore", "read"): "reviews after the app item",
     ("reddit", "search"): "posts; --with-comments adds comments",
+    ("tiktok", "search"): "videos after ads and --since drops, read in Ego; test_tiktok.py covers --limit",
 }
 NO_FIXTURE = {
     ("youtube", "search"): "yt-dlp is asked for exactly N results (ytsearchN)",

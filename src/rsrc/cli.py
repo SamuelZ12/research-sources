@@ -14,10 +14,10 @@ from typing import Callable, Mapping
 
 from rsrc import envelope as env
 from rsrc import proc, update
-from rsrc.channels import appstore, check, hn, instagram, linkedin, reddit, x, youtube
+from rsrc.channels import appstore, check, hn, instagram, linkedin, reddit, tiktok, x, youtube
 from rsrc.http import redirect_transport, urllib_transport
 
-CHANNELS: list = [x, reddit, hn, linkedin, instagram, youtube, appstore, check]
+CHANNELS: list = [x, reddit, hn, linkedin, instagram, tiktok, youtube, appstore, check]
 FIXED_ACTIONS = {"check": "check"}  # channels without an action word
 
 
