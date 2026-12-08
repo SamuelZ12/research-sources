@@ -44,7 +44,7 @@ async function getJson(url) {
 const blocked = async page => (await page.evaluate(pageState, INPUT.block_markers)).blocked;
 const refused = () => out.blocked || [401, 403, 429].includes(out.status);
 const clean = answer => answer.status === 200 && answer.body !== null && typeof answer.body === "object" &&
-  (answer.body.status_code ?? answer.body.statusCode) === 0;
+  (answer.body.statusCode || answer.body.status_code || 0) === 0;
 
 async function load(page, url) {
   await pace();

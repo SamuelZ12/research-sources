@@ -296,6 +296,7 @@ CLASSIFIED = {
     "signed out": ({"signed_in": False}, None, "auth_failed"),
     "api 401": ({}, {"status": 401, "body": None, "blocked": False}, "auth_failed"),
     "gone": ({}, ok({"statusCode": 10204, "status_code": 10204, "status_msg": ""}), "not_found"),
+    "gone, as TikTok answered live": ({}, ok({"statusCode": 10204, "status_code": 0, "status_msg": ""}), "not_found"),
     "private": ({}, ok({"statusCode": 10216, "status_code": 10216, "status_msg": ""}), "not_found"),
     "unknown status code": ({}, ok({"statusCode": 10101, "status_code": 10101}), "upstream_error"),
     "no item": ({}, ok({"statusCode": 0, "status_code": 0, "itemInfo": {}}), "upstream_error"),

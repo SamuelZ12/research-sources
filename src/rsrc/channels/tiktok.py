@@ -242,7 +242,9 @@ def classify(page: dict, answer: dict | None = None, shape=None, what: str = "th
         statuses.add(answer.get("status"))
         body = answer.get("body")
         if isinstance(body, dict):
-            code = body.get("status_code", body.get("statusCode"))
+            # TikTok sends both spellings and may leave one at 0: a missing video answered
+            # statusCode 10204 beside status_code 0 (2026-12-07).
+            code = body.get("statusCode") or body.get("status_code", body.get("statusCode"))
     shown = answer if answer is not None else page
     facts = {
         "rate_limited": 429 in statuses,
