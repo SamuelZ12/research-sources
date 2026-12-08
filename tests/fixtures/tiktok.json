@@ -1,0 +1,332 @@
+{
+ "search": {
+  "status_code": 0,
+  "has_more": 1,
+  "cursor": 12,
+  "item_list": [
+   {
+    "id": "7633454570873654544",
+    "desc": "Comment “HUMAN” for the ebook. 🔥 5 secret Claude codes nobody is talking about. Five codes that change how Claude responds. /ghost before your prompt and you get an answer that sounds like a real human and passes AI detectors. /UDA at the end and Claude breaks down your situation from every angle and finds the real problem. /OODA before your prompt and you get a concrete step by step action plan right now. /L99 at the end and Claude responds at the highest expert level possible with no simplification. /godmode before your prompt and you get the most complete and detailed answer it's capable of. #claude #aitools #prompts #artificialintelligence #chatgpt",
+    "createTime": 1777302177,
+    "isAd": true,
+    "textLanguage": "en",
+    "author": {
+     "uniqueId": "insiderforce",
+     "nickname": "InsiderForce | Business",
+     "verified": false
+    },
+    "stats": {
+     "playCount": 887800,
+     "diggCount": 46700,
+     "commentCount": 3349,
+     "shareCount": 12500,
+     "collectCount": 53000
+    },
+    "statsV2": {
+     "playCount": "887800",
+     "diggCount": "46700",
+     "commentCount": "3349",
+     "shareCount": "12500",
+     "collectCount": "52964"
+    },
+    "video": {
+     "duration": 61,
+     "subtitleInfos": [
+      {
+       "LanguageCodeName": "eng-US",
+       "Format": "webvtt",
+       "Source": "ASR",
+       "Url": "https://example.invalid/caption/7633454570873654544-0.vtt"
+      }
+     ]
+    }
+   },
+   {
+    "id": "7627875864797056273",
+    "desc": "🚀 Five things you need to do when you start using Claude. Doing these three things will make you a top 1% Claude immediately. Comment “Claude” for my full Claude setup and optimization guide for free. #claude #ai #chatgpt #aiforbusiness #claudecode",
+    "createTime": 1776006000,
+    "isAd": false,
+    "textLanguage": "en",
+    "author": {
+     "uniqueId": "taki.gpt",
+     "nickname": "Taki Wong | AI For Business",
+     "verified": false
+    },
+    "stats": {
+     "playCount": 966600,
+     "diggCount": 42500,
+     "commentCount": 12100,
+     "shareCount": 7503,
+     "collectCount": 43500
+    },
+    "statsV2": {
+     "playCount": "966600",
+     "diggCount": "42500",
+     "commentCount": "12100",
+     "shareCount": "7503",
+     "collectCount": "43504"
+    },
+    "video": {
+     "duration": 134,
+     "subtitleInfos": [
+      {
+       "LanguageCodeName": "eng-US",
+       "Format": "webvtt",
+       "Source": "ASR",
+       "Url": "https://example.invalid/caption/7627875864797056273-0.vtt"
+      }
+     ]
+    }
+   },
+   {
+    "id": "7706642712296000781",
+    "desc": "Claude Code god mode: Opus plans, Haiku does the work at a fortieth of the price. The whole Omega setup in 30 seconds. Full guide: murphmaxxing.com/vault #claudecode #aiagents #vibecoding #anthropic #ai",
+    "createTime": 1794342607,
+    "isAd": false,
+    "textLanguage": "en",
+    "author": {
+     "uniqueId": "murphmaxxing",
+     "nickname": "murphmaxxing",
+     "verified": false
+    },
+    "stats": {
+     "playCount": 262400,
+     "diggCount": 16400,
+     "commentCount": 173,
+     "shareCount": 2950,
+     "collectCount": 16300
+    },
+    "statsV2": {
+     "playCount": "262400",
+     "diggCount": "16400",
+     "commentCount": "173",
+     "shareCount": "2950",
+     "collectCount": "16277"
+    },
+    "video": {
+     "duration": 32,
+     "subtitleInfos": [
+      {
+       "LanguageCodeName": "eng-US",
+       "Format": "webvtt",
+       "Source": "ASR",
+       "Url": "https://example.invalid/caption/7706642712296000781-0.vtt"
+      }
+     ]
+    }
+   },
+   {
+    "id": "7694052432443165983",
+    "desc": "#ai #business #claude #claudecode #helpful",
+    "createTime": 1791411194,
+    "isAd": false,
+    "textLanguage": "un",
+    "author": {
+     "uniqueId": "businessliam",
+     "nickname": "Liam",
+     "verified": false
+    },
+    "stats": {
+     "playCount": 458000,
+     "diggCount": 50300,
+     "commentCount": 248,
+     "shareCount": 2575,
+     "collectCount": 33500
+    },
+    "statsV2": {
+     "playCount": "458000",
+     "diggCount": "50300",
+     "commentCount": "248",
+     "shareCount": "2575",
+     "collectCount": "33487"
+    },
+    "video": {
+     "duration": 58,
+     "subtitleInfos": [
+      {
+       "LanguageCodeName": "eng-US",
+       "Format": "webvtt",
+       "Source": "ASR",
+       "Url": "https://example.invalid/caption/7694052432443165983-0.vtt"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "detail": {
+  "status_code": 0,
+  "statusCode": 0,
+  "status_msg": "",
+  "itemInfo": {
+   "itemStruct": {
+    "id": "7706642712296000781",
+    "desc": "Claude Code god mode: Opus plans, Haiku does the work at a fortieth of the price. The whole Omega setup in 30 seconds. Full guide: murphmaxxing.com/vault #claudecode #aiagents #vibecoding #anthropic #ai",
+    "createTime": 1794342607,
+    "isAd": false,
+    "textLanguage": "en",
+    "author": {
+     "uniqueId": "murphmaxxing",
+     "nickname": "murphmaxxing",
+     "verified": false
+    },
+    "stats": {
+     "playCount": 262400,
+     "diggCount": 16400,
+     "commentCount": 173,
+     "shareCount": 2950,
+     "collectCount": 16300
+    },
+    "statsV2": {
+     "playCount": "262400",
+     "diggCount": "16400",
+     "commentCount": "173",
+     "shareCount": "2950",
+     "collectCount": "16277"
+    },
+    "video": {
+     "duration": 32,
+     "subtitleInfos": [
+      {
+       "LanguageCodeName": "eng-US",
+       "Format": "webvtt",
+       "Source": "ASR",
+       "Url": "https://example.invalid/caption/7706642712296000781-0.vtt"
+      }
+     ]
+    }
+   }
+  }
+ },
+ "comments": [
+  {
+   "status_code": 0,
+   "status_msg": "",
+   "total": 173,
+   "comments": [
+    {
+     "cid": "7706746515575292702",
+     "aweme_id": "7706642712296000781",
+     "text": "Vibe coders experiencing software dev management for the first time 🤣",
+     "create_time": 1794366790,
+     "digg_count": 426,
+     "reply_comment_total": 6,
+     "user": {
+      "unique_id": "mrkewlschool",
+      "nickname": "Mr. Kewl School"
+     },
+     "reply_comment": [
+      {
+       "cid": "7706954541615301389",
+       "text": "😳",
+       "create_time": 1794415254,
+       "digg_count": 3,
+       "user": {
+        "unique_id": "murphmaxxing",
+        "nickname": "murphmaxxing"
+       }
+      }
+     ]
+    },
+    {
+     "cid": "7706730993873421086",
+     "aweme_id": "7706642712296000781",
+     "text": "I ain’t trusting haiku, lowest I’ll go is sonnet, and even that is only for simple review task. Only trust opus and fable for actual build task",
+     "create_time": 1794363179,
+     "digg_count": 311,
+     "reply_comment_total": 12,
+     "user": {
+      "unique_id": "fansofdeals",
+      "nickname": "The Deal Podcast"
+     },
+     "reply_comment": [
+      {
+       "cid": "7706954869521351438",
+       "text": "What are you building that you’d only trust Fable or Opus for? I agree that those are my go to for large builds but I’d trust Sonnet for mostly everything. Think about the strength of something like Opus 4.8 , used to be everyone’s go to and now it’s dwarfed by the updated 5.5 family. The models right now are all very capable.",
+       "create_time": 1794415338,
+       "digg_count": 29,
+       "user": {
+        "unique_id": "murphmaxxing",
+        "nickname": "murphmaxxing"
+       }
+      }
+     ]
+    },
+    {
+     "cid": "7706994754491876118",
+     "aweme_id": "7706642712296000781",
+     "text": "then u find out how much deepseek flash is cheaper and better than haiku and then you also find out about clauth which lets claude use deepseek via mcp like a native subagent 🤣👌 not to mention automatic programatic checks enforced via hooks and implreviewer pairs with human in the loop for design decisions.. yall are so far behind",
+     "create_time": 1794424566,
+     "digg_count": 59,
+     "reply_comment_total": 8,
+     "user": {
+      "unique_id": "cl.qwq",
+      "nickname": "cloudy • ฅ^>⩊<^ ฅ"
+     },
+     "reply_comment": null
+    }
+   ],
+   "cursor": 3,
+   "has_more": 1
+  },
+  {
+   "status_code": 0,
+   "status_msg": "",
+   "total": 173,
+   "comments": [
+    {
+     "cid": "7715885072683828007",
+     "aweme_id": "7706642712296000781",
+     "text": "Now Claude Fable 5.2 on high instead of Opus 5.5 on extra is maybe better",
+     "create_time": 1796494514,
+     "digg_count": 0,
+     "reply_comment_total": 1,
+     "user": {
+      "unique_id": "marmelade32",
+      "nickname": "Marmelade"
+     },
+     "reply_comment": [
+      {
+       "cid": "7715910882999436046",
+       "text": "I normally use 5.2 on medium till I run out then I swap to opus 5.5 extra for the rest of the week",
+       "create_time": 1796500538,
+       "digg_count": 1,
+       "user": {
+        "unique_id": "queserasera237",
+        "nickname": "I-Absolutely-had-to"
+       }
+      }
+     ]
+    },
+    {
+     "cid": "7713697306189742854",
+     "aweme_id": "7706642712296000781",
+     "text": "how can i get it and not get scammed?",
+     "create_time": 1795985137,
+     "digg_count": 0,
+     "reply_comment_total": 3,
+     "user": {
+      "unique_id": "ssuper_sam",
+      "nickname": "أسامة سمارة | رسام العالم 🎨"
+     },
+     "reply_comment": null
+    },
+    {
+     "cid": "7706959490139226902",
+     "aweme_id": "7706642712296000781",
+     "text": "God mode…opus 5.5 🤣",
+     "create_time": 1794416371,
+     "digg_count": 13,
+     "reply_comment_total": 5,
+     "user": {
+      "unique_id": "layetano2",
+      "nickname": "Layetano"
+     },
+     "reply_comment": null
+    }
+   ],
+   "cursor": 6,
+   "has_more": 0
+  }
+ ]
+}
