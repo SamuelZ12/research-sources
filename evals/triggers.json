@@ -14,6 +14,8 @@
   {"query": "what do the 1 star app store reviews of Flighty complain about", "should_trigger": true},
   {"query": "what did people comment on this https://www.linkedin.com/posts/satyanadella_copilot-activity-7391234567890123456-AbCd", "should_trigger": true},
   {"query": "explain what happens in https://www.instagram.com/reel/AbCdEfGhIjK/", "should_trigger": true},
+  {"query": "what is this tiktok saying and what do the comments think https://www.tiktok.com/@murphmaxxing/video/7706642712296000781", "should_trigger": true},
+  {"query": "find some recent tiktoks reviewing the pixel 11, i want the main complaints", "should_trigger": true},
   {"query": "is rsrc working? reddit searches kept failing earlier", "should_trigger": true},
   {"query": "post this to my twitter: shipping dark mode today", "should_trigger": false},
   {"query": "write me 5 tweet ideas for launching my cli next tuesday, casual, no hashtags", "should_trigger": false},
@@ -23,6 +25,7 @@
   {"query": "what open issues does oven-sh/bun have about windows installs", "should_trigger": false},
   {"query": "download https://www.youtube.com/watch?v=4UOSpoOoC3Y as an mp4 into ~/Movies", "should_trigger": false},
   {"query": "export my linkedin connections with company and title into a csv", "should_trigger": false},
+  {"query": "write a script for my next tiktok about meal prep, 30 seconds, upbeat", "should_trigger": false},
   {"query": "what's the latest stable version of node and when did it come out", "should_trigger": false},
   {"query": "summarize this post for me https://paulgraham.com/simply.html", "should_trigger": false},
   {"query": "add open graph and twitter card meta tags to my next.js layout so links preview nicely", "should_trigger": false}
