@@ -23,13 +23,13 @@ Cite video URLs from `items` only.
 - `raw.transcript` holds the transcript, from TikTok's own caption track: `status`, `source` (`tiktok-asr` for speech recognition), `language`, `words`, `truncated` and `text`. Each line of `text` starts with the time it is spoken. `--words` caps it (default 5000, at most 40000).
 - When `raw.transcript.status` is not `ok` or `partial`, there is no transcript. The read still succeeds. `no_captions` means the video has no caption track. `caption_refused` means TikTok's file server refused the caption file. `meta.notes` repeats the status.
 - Comments follow the video (`raw.kind: comment`), in TikTok's order. They are top-level comments only, without replies. Each has the commenter's handle, the time, likes, and `raw.reply_count`. TikTok has no link for a comment, so its `url` is the video's.
-- `--comments` defaults to 20 and allows 0 to 100. `--comments 0` asks for no comments. When fewer arrive, `meta.notes` says why.
+- `--comments` defaults to 20 and allows 0 to 100. `--comments 0` asks for no comments. When fewer arrive, `meta.notes` says why. A comment that names another video is dropped, and a note counts it.
 
 ## Request limits
 
 Every page load, scroll and request in the page waits at least 1.5 seconds after the one before.
 
-- Search loads one search page, checks the login, and scrolls up to twice for more results. That is at most 3 result pages.
+- Search loads one search page, checks the login, and scrolls up to twice for more results. A scroll that loads nothing gets one more paced try. That is at most 3 result pages.
 - Read loads TikTok's Explore page, checks the login, then asks for the video's details and one comment page per 20 comments, plus one. That is at most 6 comment pages. It then makes one request to TikTok's file server for the caption file.
 - A block or rate limit stops the command at once. Items read before it stay in `items`.
 
@@ -37,7 +37,7 @@ Every page load, scroll and request in the page waits at least 1.5 seconds after
 
 ## Errors on TikTok
 
-- `auth_failed`: Ego Lite is not signed in to TikTok. Ask the user to sign in to TikTok in Ego Lite. Stop TikTok until they say it is done.
+- `auth_failed`: TikTok answered that Ego Lite is not signed in to TikTok. Ask the user to sign in to TikTok in Ego Lite. Stop TikTok until they say it is done.
 - `blocked`: TikTok showed a captcha or verification page, or refused the request. Stop TikTok for the session.
 - `rate_limited`: stop TikTok for the session. Never retry.
 - `not_found`: the video does not exist or is private.
