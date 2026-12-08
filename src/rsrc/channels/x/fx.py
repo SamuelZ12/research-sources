@@ -15,10 +15,12 @@ from rsrc.html_markdown import destination, fence, label, link
 from rsrc.channels.x.record import legacy_media, make_record, media_entry, to_int
 from rsrc.channels.x.search import check_status, expand_links
 from rsrc.http import DecodeError, HttpError, NetworkError, NotFound
+from rsrc.update import installed
 
 FX_API = "https://api.fxtwitter.com/2"
 SYNDICATION = "https://cdn.syndication.twimg.com/tweet-result?id={id}&token=a"
-HEADERS = {"user-agent": "Mozilla/5.0"}
+# FxTwitter answers 403 to a bare "Mozilla/5.0" from some networks (#19)
+HEADERS = {"user-agent": f"rsrc/{installed()} (+https://github.com/SamuelZ12/research-sources)"}
 FX_TRIES = 3  # FxTwitter intermittently 404s valid posts
 SEARCH_PAGE_MAX = 100  # FxTwitter's `count` limit for /2/search
 FEEDS = {"Latest": "latest", "Top": "top"}
