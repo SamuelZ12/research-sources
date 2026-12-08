@@ -43,7 +43,7 @@ MAX_COMMENTS = 100
 DEFAULT_WORDS = 5000
 MAX_WORDS = 40000
 MAX_CAPTION = 4 * 1024 * 1024
-CAPTION_HEADERS = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+CAPTION_HEADERS = {"Accept-Encoding": "identity", "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
                                  "(KHTML, like Gecko) Chrome/130.0 Safari/537.36",
                    "Referer": BASE + "/"}
 # TikTok's status codes for a video that is gone or private. Not yet seen live.
@@ -115,7 +115,7 @@ def run_search(args, ctx) -> dict:
     answers = page.get("search") or []
     records, error = [], None
     for answer in answers:
-        error = classify(page, answer, _search_shape, "the search")
+        error = classify(page, answer, "search")
         if error:
             break
         records.extend(answer["body"].get("item_list") or [])
@@ -169,7 +169,7 @@ def run_read(args, ctx) -> dict:
         return env.usage(CHANNEL, "read", problem)
     requests = math.ceil(args.comments / COMMENT_PAGE) + 1 if args.comments else 0
     page, failure, attempt = _load(ctx, {"action": "read", "id": video_id, "comments": args.comments,
-                                         "comment_requests": requests})
+                                         "comment_page": COMMENT_PAGE, "comment_requests": requests})
     meta = {"attempts": [attempt], "notes": [], "rejected": []}
 
     def fail(code, message):
@@ -179,7 +179,7 @@ def run_read(args, ctx) -> dict:
     if failure:
         return env.envelope(CHANNEL, "read", input_, BACKEND, meta=meta, error=env.error(*failure))
     detail = page.get("detail")
-    error = (classify(page, detail, _detail_shape, "the video details") if detail is not None else
+    error = (classify(page, detail, "detail") if detail is not None else
              classify(page, what="the explore page") or ("upstream_error", "Ego Lite returned no video details"))
     if error:
         return fail(*error)
@@ -192,24 +192,30 @@ def run_read(args, ctx) -> dict:
         return fail("url_mismatch", f"asked for video {video_id}, TikTok returned {video['id']}")
 
     answers = page.get("comments") or []
-    comments, seen, unreadable = [], set(), 0
+    comments, seen, unreadable, elsewhere = [], set(), 0, 0
     for answer in answers:
-        error = classify(page, answer, _comments_shape, "the comments")
+        error = classify(page, answer, "comments")
         if error:
             break
         for row in answer["body"].get("comments") or []:
+            if isinstance(row, dict) and row.get("aweme_id") not in (None, video_id):
+                elsewhere += 1
+                continue
             item = comment_item(row, video) if isinstance(row, dict) else None
             if item is None:
                 unreadable += 1
             elif item["id"] not in seen:
                 seen.add(item["id"])
                 comments.append(item)
-    if unreadable and not comments and not error:
+    if (unreadable or elsewhere) and not comments and not error:
         error = ("upstream_error", "TikTok sent comments rsrc could not read; the page may have changed")
+    if elsewhere:
+        meta["notes"].append(f"{elsewhere} comment(s) naming another video dropped")
     comments = comments[:args.comments]
     if answers and not error and len(comments) < args.comments:
         why = ("TikTok listed no more top-level comments" if not answers[-1]["body"].get("has_more")
-               else f"stopped after {len(answers)} comment requests")
+               else f"stopped after {len(answers)} comment requests" if len(answers) >= requests
+               else "TikTok sent no new comment cursor")
         meta["notes"].append(f"{len(comments)} of --comments {args.comments}: {why}")
 
     video["raw"]["transcript"] = _transcript(ctx, record, args.words, meta, skip=error is not None)
@@ -231,34 +237,46 @@ def probe(ctx) -> tuple[dict, tuple[str, str] | None]:
 
 # --- classification --------------------------------------------------------------
 
-def classify(page: dict, answer: dict | None = None, shape=None, what: str = "the page") -> tuple[str, str] | None:
-    """The one (code, message) for the page's state and one API answer, or None when the answer reads.
+def classify(page: dict, answer: dict | None = None, kind: str | None = None,
+             what: str = "the page") -> tuple[str, str] | None:
+    """The one (code, message) for the page's state and one API answer of `kind` (a key of
+    ANSWERS), or None when the answer reads.
 
     Without an answer it judges the page alone: its document status, the account check, and whether
     it showed a captcha."""
     statuses = {page.get("status"), page.get("account_status")}
     body, code = None, None
     if answer is not None:
+        shape, what, can_be_missing = ANSWERS[kind]
         statuses.add(answer.get("status"))
         body = answer.get("body")
-        if isinstance(body, dict):
-            # TikTok sends both spellings and may leave one at 0: a missing video answered
-            # statusCode 10204 beside status_code 0 (2026-12-07).
-            code = body.get("statusCode") or body.get("status_code", body.get("statusCode"))
+        code = status_code(body)
     shown = answer if answer is not None else page
     facts = {
         "rate_limited": 429 in statuses,
         "blocked": shown.get("blocked") is True or 403 in statuses,
         "signed_out": page.get("signed_in") is False or 401 in statuses,
-        "missing": code in MISSING_CODES or 404 in statuses,
+        "missing": answer is not None and can_be_missing and (code in MISSING_CODES or answer.get("status") == 404),
         "unrecognized": page.get("signed_in") is not True or answer is not None and not (
-            answer.get("status") == 200 and code == 0 and isinstance(body, dict) and shape(body)),
+            answer.get("status") == 200 and code == 0 and shape(body)),
     }
     status = answer.get("status") if answer is not None else page.get("account_status")
     for fact, error, message in RULES:
         if facts[fact]:
             return error, message.format(what=what, status=status, code=code)
     return None
+
+
+def status_code(body) -> int | None:
+    """TikTok's status code: the nonzero one of `statusCode` and `status_code`, else 0. None when
+    neither is there or one is not an integer. TikTok may send both and leave one at 0: a missing
+    video answered statusCode 10204 beside status_code 0 (2026-12-07)."""
+    if not isinstance(body, dict):
+        return None
+    codes = [body[key] for key in ("statusCode", "status_code") if key in body]
+    if not codes or not all(_is_int(code) for code in codes):
+        return None
+    return next((code for code in codes if code), 0)
 
 
 def _search_shape(body: dict) -> bool:
@@ -272,7 +290,15 @@ def _detail_shape(body: dict) -> bool:
 
 def _comments_shape(body: dict) -> bool:
     rows = body.get("comments")
-    return isinstance(rows, list) or (rows is None and not body.get("has_more"))
+    return isinstance(rows, list) or (rows is None and body.get("has_more") == 0)
+
+
+# Each API answer: its expected shape, how messages name it, and whether it can say a video is missing.
+ANSWERS = {
+    "search": (_search_shape, "the search", False),
+    "detail": (_detail_shape, "the video details", True),
+    "comments": (_comments_shape, "the comments", False),
+}
 
 
 # --- items -----------------------------------------------------------------------
@@ -391,14 +417,19 @@ def _transcript(ctx, record: dict, words: int, meta: dict, *, skip: bool) -> dic
     language = _text(track.get("LanguageCodeName"))
     transcript.update(source=f"tiktok-{source.lower()}", language=language, track=language)
     started = time.monotonic()
-    client = http.Client(min_interval=0, max_requests=1, transport=ctx.transport)
+    transport = _caption_transport if ctx.transport is http.urllib_transport else ctx.transport
+    client = http.Client(min_interval=0, max_requests=1, transport=transport)
+    status, data, outcome = None, b"", "upstream_error"
     try:
         status, data = client.request("GET", track["Url"], CAPTION_HEADERS)
-    except http.HttpError:
-        status, data = None, b""
+    except http.HttpError as exc:
+        outcome = exc.code
+    except ValueError:  # an address urllib cannot parse
+        pass
     refused = status in (401, 403, 429)
-    outcome = ("network_error" if status is None else "rate_limited" if status == 429
-               else "blocked" if refused else "upstream_error" if status != 200 else "ok")
+    if status is not None:
+        outcome = ("rate_limited" if status == 429 else "blocked" if refused
+                   else "upstream_error" if status != 200 else "ok")
     meta["attempts"].append(env.attempt(CAPTION_BACKEND, outcome, 1, env.elapsed_ms(started)))
     if outcome != "ok":
         problem = "caption_refused" if refused else "caption_fetch_failed"
@@ -419,6 +450,11 @@ def _transcript(ctx, record: dict, words: int, meta: dict, *, skip: bool) -> dic
         meta["notes"].append(f"transcript cut to {words} of {spoken} words (--words)")
     transcript.update(status="partial" if cut else "ok", words=min(spoken, words), truncated=cut, text=body)
     return transcript
+
+
+def _caption_transport(method, url, headers, body):
+    """One request that follows no redirect and reads at most one byte past MAX_CAPTION."""
+    return http.single_hop_response(method, url, headers, body, limit=MAX_CAPTION + 1)
 
 
 # --- Ego -------------------------------------------------------------------------

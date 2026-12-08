@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from rsrc import cli, proc
+from rsrc import cli, http, proc
 from rsrc.channels import tiktok
 
 FIX = Path(__file__).parent / "fixtures"
@@ -236,6 +236,51 @@ def test_a_refused_caption_file_leaves_the_read_intact(rsrc, caption, status, ou
     assert any(note.startswith(f"no transcript: {status}") for note in out["meta"]["notes"])
 
 
+@pytest.mark.parametrize("failure, outcome", [
+    (ValueError("Invalid IPv6 URL"), "upstream_error"),
+    (http.DecodeError("Unreadable or oversized compressed response"), "upstream_error"),
+    (OSError("connection reset"), "network_error"),
+], ids=["bad address", "corrupt gzip", "no answer"])
+def test_a_failed_caption_request_leaves_the_read_intact(capsys, failure, outcome):
+    def runner(argv, timeout, **kwargs):
+        return proc.Result(0, "", "RSRC_TIKTOK " + json.dumps(read_page()))
+
+    def transport(method, url, headers, body):
+        raise failure
+
+    code = cli.main(["tiktok", "read", VIDEO_ID], cli.Context(environ={}, runner=runner, transport=transport))
+    out = json.loads(capsys.readouterr().out)
+    assert code == 0 and len(out["items"]) == 7
+    assert out["items"][0]["raw"]["transcript"]["status"] == "caption_fetch_failed"
+    assert out["meta"]["attempts"][-1]["outcome"] == outcome
+
+
+def test_the_caption_request_is_one_hop_and_reads_no_more_than_the_limit(capsys, monkeypatch):
+    sent = []
+
+    def single_hop_response(method, url, headers, body, *, limit=None):
+        sent.append((url, limit))
+        if url.endswith("redirect"):
+            return 302, {"Location": "https://example.invalid/elsewhere.vtt"}, b""
+        return 200, {}, CAPTION
+
+    monkeypatch.setattr(http, "single_hop_response", single_hop_response)
+    runner = lambda argv, timeout, **kw: proc.Result(0, "", "RSRC_TIKTOK " + json.dumps(read_page()))
+    code = cli.main(["tiktok", "read", VIDEO_ID], cli.Context(environ={}, runner=runner))
+    out = json.loads(capsys.readouterr().out)
+    assert code == 0 and out["items"][0]["raw"]["transcript"]["status"] == "ok"
+    assert sent == [(f"https://example.invalid/caption/{VIDEO_ID}-0.vtt", tiktok.MAX_CAPTION + 1)]
+
+    detail = copy.deepcopy(RECORDED["detail"])
+    detail["itemInfo"]["itemStruct"]["video"]["subtitleInfos"][0]["Url"] = "https://example.invalid/redirect"
+    runner = lambda argv, timeout, **kw: proc.Result(0, "", "RSRC_TIKTOK " + json.dumps(read_page(ok(detail))))
+    code = cli.main(["tiktok", "read", VIDEO_ID], cli.Context(environ={}, runner=runner))
+    out = json.loads(capsys.readouterr().out)
+    assert code == 0 and out["items"][0]["raw"]["transcript"]["status"] == "caption_fetch_failed"
+    assert len(sent) == 2 and out["meta"]["attempts"][-1]["requests"] == 1
+    assert "no transcript: caption_fetch_failed (HTTP 302)" in out["meta"]["notes"]
+
+
 def test_read_prefers_the_speech_track_in_the_videos_language():
     record = {"textLanguage": "es", "video": {"subtitleInfos": [
         {"LanguageCodeName": "eng-US", "Source": "MT", "Url": "https://example.invalid/1.vtt"},
@@ -278,6 +323,49 @@ def test_a_refused_comment_page_keeps_the_video_and_earlier_comments(rsrc):
     assert [c for c in calls if c[0] == "caption"] == []
 
 
+@pytest.mark.parametrize("answer", [
+    {"status": 404, "body": None, "blocked": False},
+    ok({"status_code": 0}),
+    ok({"status_code": 0, "has_more": 1}),
+], ids=["404", "no list, no end", "no list, more"])
+def test_an_unread_comment_answer_fails_and_keeps_the_video(rsrc, answer):
+    code, out, _ = rsrc(["read", VIDEO_ID], read_page(comments=[answer]))
+    assert code == 1 and out["error"]["code"] == "upstream_error"
+    assert [i["raw"]["kind"] for i in out["items"]] == ["video"]
+
+
+def test_comments_without_a_list_end_the_list_only_when_has_more_is_0(rsrc):
+    code, out, _ = rsrc(["read", VIDEO_ID], read_page(comments=[ok({"status_code": 0, "has_more": 0})]))
+    assert code == 0 and len(out["items"]) == 1
+    assert "0 of --comments 20: TikTok listed no more top-level comments" in out["meta"]["notes"]
+
+
+def test_comments_naming_another_video_are_dropped(rsrc):
+    first = copy.deepcopy(RECORDED["comments"][0])
+    first["comments"][1]["aweme_id"] = "7000000000000000000"
+    code, out, _ = rsrc(["read", VIDEO_ID], read_page(comments=[ok(first), ok(RECORDED["comments"][1])]))
+    assert code == 0
+    assert first["comments"][1]["cid"] not in [i["id"] for i in out["items"]]
+    assert len(out["items"]) == 6
+    assert "1 comment(s) naming another video dropped" in out["meta"]["notes"]
+
+    for row in first["comments"]:
+        row["aweme_id"] = "7000000000000000000"
+    code, out, _ = rsrc(["read", VIDEO_ID, "--comments", "3"], read_page(comments=[{**ok(first), "body": {**first, "has_more": 0}}]))
+    assert code == 1 and out["error"]["code"] == "upstream_error"
+
+
+def test_a_stuck_comment_cursor_is_named(rsrc):
+    stuck = {**RECORDED["comments"][0], "cursor": 0}
+    code, out, _ = rsrc(["read", VIDEO_ID], read_page(comments=[ok(stuck)]))
+    assert code == 0 and "3 of --comments 20: TikTok sent no new comment cursor" in out["meta"]["notes"]
+
+
+def test_a_comment_page_404_and_a_search_404_are_not_a_missing_video(rsrc):
+    code, out, _ = rsrc(["search", "claude"], search_page({"status": 404, "body": None, "blocked": False}))
+    assert code == 1 and out["error"]["code"] == "upstream_error"
+
+
 def test_a_different_video_is_a_mismatch(rsrc):
     code, out, _ = rsrc(["read", "7000000000000000000"], read_page())
     assert code == 1 and out["error"]["code"] == "url_mismatch" and out["items"] == []
@@ -302,6 +390,13 @@ CLASSIFIED = {
     "no item": ({}, ok({"statusCode": 0, "status_code": 0, "itemInfo": {}}), "upstream_error"),
     "not JSON": ({}, {"status": 200, "body": None, "blocked": False}, "upstream_error"),
     "account check unreadable": ({"signed_in": None, "account_status": 500}, None, "upstream_error"),
+    "detail 404": ({}, {"status": 404, "body": None, "blocked": False}, "not_found"),
+    "account 404": ({"signed_in": None, "account_status": 404}, None, "upstream_error"),
+    "document 404": ({"status": 404}, ok(DETAIL), None),
+    "no status code": ({}, ok({"itemInfo": DETAIL["itemInfo"]}), "upstream_error"),
+    "status code not an integer": ({}, ok({**DETAIL, "statusCode": {"code": 1}, "status_code": 0}), "upstream_error"),
+    "429 beside a malformed code": ({}, {"status": 429, "body": {"statusCode": [10204]}, "blocked": False},
+                                    "rate_limited"),
 }
 
 
