@@ -171,7 +171,7 @@ def test_community_is_not_a_channel_and_nothing_runs(rsrc, environ):
     code, out = rsrc(["community"], environ=environ, runner=runner, transport=transport)
     assert code == 2 and not out["ok"]
     assert out["error"]["code"] == "usage" and "invalid channel 'community'" in out["error"]["message"]
-    assert out["error"]["message"].endswith("(choose from x, reddit, hn, youtube, appstore, linkedin, instagram)")
+    assert out["error"]["message"].endswith("(choose from x, reddit, hn, youtube, appstore, linkedin, instagram, tiktok)")
     assert runner.argvs == [] and transport.urls == []
 
 
@@ -667,3 +667,22 @@ def test_x_chrome_setting_alone_does_not_route_reddit_to_chrome(rsrc, environ, m
     code, out = rsrc(["reddit", "--live-reddit"], environ=environ, runner=FakeRunner(proc.Missing("ego-browser")))
     assert code == 2 and "Chrome is not configured" in out["error"]["message"]
     assert not any("reddit_chrome" in (item.get("raw") or {}) for item in out["items"])
+
+
+# tiktok
+
+@pytest.mark.parametrize("page, code, source", [
+    ({"status": 200, "blocked": False, "signed_in": True, "account_status": 200, "requests": 2}, 0, "ok"),
+    ({"status": 200, "blocked": False, "signed_in": False, "account_status": 200, "requests": 2}, 1, "auth_failed"),
+])
+def test_check_tiktok_loads_one_page_and_reports_the_login(capsys, page, code, source):
+    calls = []
+
+    def runner(argv, timeout, **kwargs):
+        calls.append(json.loads(argv[3].splitlines()[0].removeprefix("const INPUT = ").removesuffix(";")))
+        return proc.Result(0, "", "RSRC_TIKTOK " + json.dumps(page))
+
+    exit_code = cli.main(["check", "tiktok"], cli.Context(environ={}, runner=runner))
+    out = json.loads(capsys.readouterr().out)
+    assert exit_code == code and out["meta"]["sources"] == {"tiktok": source}
+    assert [c["action"] for c in calls] == ["check"]

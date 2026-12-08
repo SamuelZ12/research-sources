@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 from rsrc import checks, chrome, proc
 from rsrc import envelope as env
-from rsrc.channels import appstore, instagram, linkedin
+from rsrc.channels import appstore, instagram, linkedin, tiktok
 from rsrc.channels import hn as hnc
 from rsrc.channels import reddit as rc
 from rsrc.channels import reddit_archive
@@ -17,7 +17,7 @@ from rsrc.http import CapReached, Client, HttpError
 
 CHANNEL = "check"
 DEFAULT_NAMES = ("x", "reddit", "hn", "youtube", "appstore", "linkedin")
-NAMES = (*DEFAULT_NAMES, "instagram")
+NAMES = (*DEFAULT_NAMES, "instagram", "tiktok")
 INSTAGRAM_POST = "https://www.instagram.com/p/DfkkknjD6vm/"
 LIVE_X_POST = "20"  # jack's first post ("just setting up my twttr"), public since 2006
 LIVE_X_QUERY = "hello"
@@ -34,9 +34,10 @@ def register(subparsers) -> None:
                                                "metadata with yt-dlp. X setup and Ego Lite "
                                                "are checked locally unless their live flag is set. Without Ego Lite, "
                                                "Reddit check uses the saved Chrome connection, else verifies one "
-                                               "archived thread. Name instagram to probe FastDL.")
+                                               "archived thread. Name instagram to probe FastDL, "
+                                               "and tiktok to check the TikTok login in Ego Lite.")
     parser.add_argument("channels", nargs="*", type=_channel_name, metavar="CHANNEL",
-                        help=f"channels to check: {', '.join(NAMES)} (default: all except instagram)")
+                        help=f"channels to check: {', '.join(NAMES)} (default: all except instagram and tiktok)")
     parser.add_argument("--live-x", action="store_true",
                         help=f"also read one public post (ID {LIVE_X_POST}, jack's first) and, when fxtwitter is in the search order, "
                              "run one FxTwitter search (no login; 1 request for the read, up to 4 when it "
@@ -65,6 +66,7 @@ def run(args, ctx) -> dict:
     names = list(dict.fromkeys(args.channels)) or list(DEFAULT_NAMES)
     input_ = {"channels": names, "live_x": args.live_x, "live_reddit": args.live_reddit}
     probes = {"instagram": lambda attempts: probe_instagram(ctx, attempts),
+              "tiktok": lambda attempts: probe_tiktok(ctx, attempts),
               "linkedin": lambda attempts: probe_linkedin(ctx, attempts),
               "x": lambda attempts: probe_x(ctx, args.live_x, attempts),
               "appstore": lambda attempts: probe_appstore(ctx, attempts),
@@ -377,3 +379,11 @@ def probe_instagram(ctx, attempts):
         raise _Failed(result["error"]["code"], result["error"]["message"])
     media = result["items"][0]["raw"]["media"]
     return "Instagram post metadata and FastDL media links resolved", {"media_count": len(media)}
+
+
+def probe_tiktok(ctx, attempts):
+    attempt, failure = tiktok.probe(ctx)
+    attempts.append(attempt)
+    if failure:
+        raise _Failed(*failure)
+    return "Ego Lite is signed in to TikTok (1 page load, 1 request)", {"signed_in": True}
