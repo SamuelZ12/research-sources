@@ -59,7 +59,8 @@ async function accountCheck(url) {
     const data = body && typeof body === "object" ? body.data : null;
     if (status !== 200 || !data || typeof data !== "object") return { status, signed_in: null };
     if (typeof data.username === "string" && data.username) return { status, signed_in: true };
-    return { status, signed_in: body.message === "error" && data.error_code === 4 ? false : null };
+    // A request with no session cookie was answered {"data":{"error_code":13,"name":"session_expired"},"message":"error"} (2026-12-07).
+    return { status, signed_in: body.message === "error" && data.name === "session_expired" ? false : null };
   } catch {
     return { status, signed_in: null };
   }

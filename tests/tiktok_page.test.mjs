@@ -9,7 +9,7 @@ const VIDEO = "7706642712296000781";
 const SEARCH_URL = "https://www.tiktok.com/search/video?q=claude";
 const SENTINEL = "viewer-handle-sentinel";
 const ACCOUNT = { data: { username: SENTINEL, user_id: "1" }, message: "success" };
-const SIGNED_OUT = { data: { captcha: "", error_code: 4 }, message: "error" };
+const SIGNED_OUT = { data: { description: "session expired, please sign in again", error_code: 13, name: "session_expired" }, message: "error" };
 const SEARCH = { action: "search", url: SEARCH_URL, limit: 36, max_pages: 3 };
 const READ = { action: "read", id: VIDEO, comments: 20, comment_page: 20, comment_requests: 2 };
 
