@@ -35,7 +35,9 @@ async function run(input, { account = ACCOUNT, results = pages(3), searchStatus 
   const queued = [];
   const finished = [];
   const cursors = [];
+  // Ego buffers network events only once tracking is on, so an answer served before that is lost.
   const serveSearch = () => {
+    if (!log.some(([kind, method]) => kind === "cdp" && method === "Network.enable")) { served += 1; return; }
     const requestId = `search-${served}`;
     if (otherHost) queued.push({ method: "Network.responseReceived", params: { requestId: "elsewhere", response: {
       url: "https://evil.example/api/search/item/full/?aid=1988", status: 429 } } });
@@ -89,7 +91,7 @@ async function run(input, { account = ACCOUNT, results = pages(3), searchStatus 
       assert.equal(options.timeout, 30000);
       log.push(["goto", url, clock]);
       if (gotoError) throw gotoError;
-      if (url === SEARCH_URL && !captcha) serveSearch();
+      if (url === input.url && input.action === "search" && !captcha) serveSearch();
     },
     // What crosses back from the page to Node: never the viewer's account.
     async evaluate(fn, arg) {
@@ -227,11 +229,15 @@ test("a captcha during the account check stops search and read before another re
   assert.equal(output.blocked, true);
 });
 
-test("block phrases are read from the title everywhere but the search page", async () => {
+test("a block phrase in the title is a block unless the search query holds it", async () => {
   const title = "access denied | TikTok";
-  let { output } = await run(SEARCH, { title });
+  const echoed = { ...SEARCH, url: "https://www.tiktok.com/search/video?q=Access%20Denied" };
+  let { output } = await run(echoed, { title });
   assert.equal(output.blocked, false);
   assert.equal(output.search.length, 3);
+  ({ output } = await run(SEARCH, { title }));
+  assert.equal(output.blocked, true);
+  assert.deepEqual(output.search, []);
   ({ output } = await run(READ, { title }));
   assert.equal(output.blocked, true);
   assert.equal(output.detail, undefined);
@@ -291,13 +297,20 @@ test("comment paging counts distinct comments of this video", async () => {
     3: { status_code: 0, comments: [c, d, null, elsewhere], cursor: 7, has_more: 1 },
     7: { status_code: 0, comments: [e], cursor: 8, has_more: 0 },
   };
-  const { cursors } = await run({ ...READ, comments: 6, comment_requests: 3 }, { comments });
+  const { cursors } = await run({ ...READ, comments: 5, comment_requests: 3 }, { comments });
   assert.deepEqual(cursors, ["0", "3", "7"]);
+});
+
+test("a comment page without a list ends the paging", async () => {
+  const comments = { 0: { status_code: 0, comments: null, cursor: 3, has_more: 1 }, 3: { status_code: 0, comments: [], cursor: 7, has_more: 0 } };
+  const { cursors } = await run({ ...READ, comments: 5, comment_requests: 3 }, { comments });
+  assert.deepEqual(cursors, ["0"]);
 });
 
 test("comments start only after a successful answer with the asked video", async () => {
   const other = { ...recorded.detail, itemInfo: { itemStruct: { ...recorded.detail.itemInfo.itemStruct, id: "7000000000000000000" } } };
-  for (const detail of [{}, { status_msg: "" }, { itemInfo: recorded.detail.itemInfo }, { statusCode: 0, status_code: 10204 }, { statusCode: 0, status_code: 0 }, other]) {
+  const authorless = { ...recorded.detail, itemInfo: { itemStruct: { ...recorded.detail.itemInfo.itemStruct, author: {} } } };
+  for (const detail of [authorless, {}, { status_msg: "" }, { itemInfo: recorded.detail.itemInfo }, { ...recorded.detail, statusCode: 0, status_code: 10204 }, { statusCode: 0, status_code: 0 }, other]) {
     const { log } = await run(READ, { detail });
     assert.ok(!fetched(log, "/api/comment/list/"), JSON.stringify(detail).slice(0, 80));
   }

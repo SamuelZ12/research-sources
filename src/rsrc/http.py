@@ -107,6 +107,10 @@ def read_response(response, limit=None):
     status, headers = response.status, response.headers
     try:
         data = response.read(limit)
+        # A capped read returns a short body at EOF without raising.
+        declared = headers.get("Content-Length", "")
+        if limit is not None and declared.isdigit() and len(data) < min(limit, int(declared)):
+            raise http.client.IncompleteRead(data, int(declared) - len(data))
     except http.client.IncompleteRead:
         if status >= 300:
             return status, _decoded_headers(headers), b""

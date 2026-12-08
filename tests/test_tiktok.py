@@ -393,6 +393,8 @@ CLASSIFIED = {
     "detail 404": ({}, {"status": 404, "body": None, "blocked": False}, "not_found"),
     "account 404": ({"signed_in": None, "account_status": 404}, None, "upstream_error"),
     "document 404": ({"status": 404}, ok(DETAIL), None),
+    "document 404 with no answer to read": ({"status": 404}, None, "upstream_error"),
+    "captcha beside an unread account check": ({"signed_in": None, "account_status": 200, "blocked": True}, ok(DETAIL), "blocked"),
     "no status code": ({}, ok({"itemInfo": DETAIL["itemInfo"]}), "upstream_error"),
     "status code not an integer": ({}, ok({**DETAIL, "statusCode": {"code": 1}, "status_code": 0}), "upstream_error"),
     "429 beside a malformed code": ({}, {"status": 429, "body": {"statusCode": [10204]}, "blocked": False},

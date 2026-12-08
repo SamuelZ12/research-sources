@@ -211,6 +211,33 @@ def test_single_hop_response_stops_reading_at_its_limit():
     assert (status, data) == (200, b"x" * 10)
 
 
+def test_a_capped_read_that_ends_early_is_not_a_complete_body():
+    import http.client
+    import http.server
+    import threading
+
+    from rsrc.http import single_hop_response
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Length", "1000")
+            self.end_headers()
+            self.wfile.write(b"x" * 20)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with pytest.raises(http.client.IncompleteRead):
+            single_hop_response("GET", f"http://127.0.0.1:{server.server_port}/", {}, None, limit=500)
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 @pytest.mark.parametrize("reuse", [False, True])
 @pytest.mark.parametrize("override", [False, True])
 def test_gzip_negotiation_and_decoded_headers(monkeypatch, reuse, override):

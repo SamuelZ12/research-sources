@@ -55,7 +55,8 @@ def main(captures: Path):
     by_id = {}
     for page in pages:
         for item in page.get("item_list") or []:
-            by_id.setdefault(item["id"], item)
+            if isinstance(item, dict) and item.get("id") in SEARCH_IDS:
+                by_id.setdefault(item["id"], item)
     missing = [i for i in SEARCH_IDS if i not in by_id]
     if missing:
         sys.exit(f"the search captures lack video(s) {', '.join(missing)}")

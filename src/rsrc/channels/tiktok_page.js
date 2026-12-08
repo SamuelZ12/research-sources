@@ -11,8 +11,9 @@ const ACCOUNT_URL = "/passport/web/account/info/?aid=1459";
 const DETAIL_URL = id => `/api/item/detail/?aid=1988&itemId=${id}`;
 const COMMENTS_URL = (id, cursor) =>
   `/api/comment/list/?aid=1988&aweme_id=${id}&count=${INPUT.comment_page}&cursor=${cursor}`;
-// The search page's title holds the query, so there only the captcha itself counts as a block.
-const MARKERS = INPUT.action === "search" ? [] : INPUT.block_markers;
+// The search page's title holds the query, so a block phrase the query itself contains is not a block.
+const QUERY = INPUT.action === "search" ? (new URL(INPUT.url).searchParams.get("q") || "").toLowerCase() : "";
+const MARKERS = INPUT.block_markers.filter(marker => !QUERY.includes(marker));
 const REFUSALS = [401, 403, 429];
 const out = { status: null, blocked: false, signed_in: null, account_status: null, requests: 0 };
 let last = null;
@@ -201,7 +202,7 @@ async function read(page) {
   out.detail = await fetchAnswer(page, DETAIL_URL(INPUT.id));
   out.comments = [];
   const item = out.detail.body?.itemInfo?.itemStruct;
-  if (!clean(out.detail) || out.detail.blocked || !item || item.id !== INPUT.id) return;
+  if (!clean(out.detail) || out.detail.blocked || !item || item.id !== INPUT.id || !usableVideo({ ...item, isAd: false })) return;
   const cids = new Set();
   const cursors = new Set();
   let cursor = 0;
@@ -209,7 +210,7 @@ async function read(page) {
     cursors.add(cursor);
     const answer = await fetchAnswer(page, COMMENTS_URL(INPUT.id, cursor));
     out.comments.push(answer);
-    if (!clean(answer) || answer.blocked || !answer.body.has_more) return;
+    if (!clean(answer) || answer.blocked || !answer.body.has_more || !Array.isArray(answer.body.comments)) return;
     for (const row of rows(answer.body, "comments")) if (usableComment(row)) cids.add(row.cid);
     cursor = answer.body.cursor;
     if (!Number.isInteger(cursor) || cursors.has(cursor)) return;

@@ -254,10 +254,12 @@ def classify(page: dict, answer: dict | None = None, kind: str | None = None,
     shown = answer if answer is not None else page
     facts = {
         "rate_limited": 429 in statuses,
-        "blocked": shown.get("blocked") is True or 403 in statuses,
+        # A captcha seen while the account check came back unread is a block, not an unread answer.
+        "blocked": shown.get("blocked") is True or 403 in statuses or (
+            page.get("blocked") is True and page.get("signed_in") is not True),
         "signed_out": page.get("signed_in") is False or 401 in statuses,
         "missing": answer is not None and can_be_missing and (code in MISSING_CODES or answer.get("status") == 404),
-        "unrecognized": page.get("signed_in") is not True or answer is not None and not (
+        "unrecognized": page.get("signed_in") is not True or answer is None and _failed(page.get("status")) or answer is not None and not (
             answer.get("status") == 200 and code == 0 and shape(body)),
     }
     status = answer.get("status") if answer is not None else page.get("account_status")
@@ -265,6 +267,10 @@ def classify(page: dict, answer: dict | None = None, kind: str | None = None,
         if facts[fact]:
             return error, message.format(what=what, status=status, code=code)
     return None
+
+
+def _failed(status) -> bool:
+    return isinstance(status, int) and status >= 400
 
 
 def status_code(body) -> int | None:
