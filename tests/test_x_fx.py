@@ -266,6 +266,20 @@ def test_read_returns_one_item_per_argument_in_order(run_x):
     assert [i["id"] for i in env["items"]] == ["2117770299454177696", "2114300044249890906"]
 
 
+def test_requests_name_rsrc_in_the_user_agent(run_x):
+    """FxTwitter answers 403 to a bare "Mozilla/5.0" from some networks (#19)."""
+    agents = []
+    fake = FakeWeb(fx=[(200, load("x_fx_status.json"))])
+
+    def transport(method, url, headers, body):
+        agents.append(headers["user-agent"])
+        return fake(method, url, headers, body)
+
+    code, _, _ = run_x(["read", "2117770299454177696"], transport)
+    assert code == 0
+    assert agents and all(a.startswith("rsrc/") for a in agents)
+
+
 def test_read_reports_unresolvable_post_and_continues(run_x):
     fake = FakeWeb(fx=[(404, b""), (200, load("x_fx_status_reply.json"))], syndication=[(404, b"")])
     code, env, _ = run_x(["read", "111111111", "2114300044249890906"], fake)
