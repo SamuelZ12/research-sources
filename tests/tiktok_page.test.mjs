@@ -7,48 +7,80 @@ const source = readFileSync(new URL("../src/rsrc/channels/tiktok_page.js", impor
 const recorded = JSON.parse(readFileSync(new URL("./fixtures/tiktok.json", import.meta.url)));
 const VIDEO = "7706642712296000781";
 const SEARCH_URL = "https://www.tiktok.com/search/video?q=claude";
-const ACCOUNT = { data: { username: "viewer-handle-sentinel" }, message: "success" };
+const SENTINEL = "viewer-handle-sentinel";
+const ACCOUNT = { data: { username: SENTINEL, user_id: "1" }, message: "success" };
+const SIGNED_OUT = { data: { captcha: "", error_code: 4 }, message: "error" };
+const SEARCH = { action: "search", url: SEARCH_URL, limit: 36, max_pages: 3 };
+const READ = { action: "read", id: VIDEO, comments: 20, comment_page: 20, comment_requests: 2 };
+
+// One result page: the recorded items (one ad, three videos) under ids of page `n`.
+function searchPage(n, hasMore, ids) {
+  const items = recorded.search.item_list.map((item, i) =>
+    ({ ...item, id: ids?.[i] ?? `70000000000000${String(n).padStart(2, "0")}${String(i).padStart(3, "0")}` }));
+  return { status_code: 0, item_list: items, has_more: hasMore ? 1 : 0, cursor: 12 * (n + 1) };
+}
+const pages = count => Array.from({ length: count }, (_, n) => searchPage(n, n + 1 < count));
+const commentPages = { 0: recorded.comments[0], [recorded.comments[0].cursor]: recorded.comments[1] };
 
 // A fake Ego task space over one fake TikTok page. Time only moves when the script sleeps.
-async function run(input, { account = ACCOUNT, searchPages = 3, captchaAfterScroll = 0, gotoError,
-  searchStatus = 200, comments = recorded.comments } = {}) {
+//   captcha: "load" | "account" | "scroll": a captcha appears then, in place of any search answer.
+async function run(input, { account = ACCOUNT, results = pages(3), searchStatus = 200, wheelLoads = true,
+  captcha: captchaAt, title = "TikTok - Make Your Day", gotoError, otherHost, detail = recorded.detail,
+  failBody, comments = commentPages } = {}) {
   let clock = 1_000_000;
-  let captcha = false;
-  let scrolls = 0;
+  let captcha = captchaAt === "load";
+  let served = 0;
   let output;
   const log = [];
   const queued = [];
   const finished = [];
-  const searchBody = n => ({ ...recorded.search, cursor: 12 * (n + 1), has_more: n + 1 < searchPages ? 1 : 0 });
-  const answerSearch = n => {
-    const requestId = `search-${n}`;
+  const cursors = [];
+  const serveSearch = () => {
+    const requestId = `search-${served}`;
+    if (otherHost) queued.push({ method: "Network.responseReceived", params: { requestId: "elsewhere", response: {
+      url: "https://evil.example/api/search/item/full/?aid=1988", status: 429 } } });
     queued.push(
       { method: "Network.requestWillBeSent", params: { requestId } },
       { method: "Network.responseReceived", params: { requestId, response: {
-        url: `https://www.tiktok.com/api/search/item/full/?aid=1988&cursor=${12 * n}&msToken=x`, status: searchStatus } } },
+        url: `https://www.tiktok.com/api/search/item/full/?aid=1988&cursor=${12 * served}`,
+        status: served === 0 ? searchStatus : 200 } } },
       { method: "Network.responseReceived", params: { requestId: "other", response: {
         url: "https://www.tiktok.com/api/search/general/preview/?aid=1988", status: 200 } } },
       { method: "Network.loadingFinished", params: { requestId } },
     );
+    served += 1;
+  };
+  const scrolled = () => {
+    if (captchaAt === "scroll") captcha = true;
+    else if (served < results.length) serveSearch();
   };
   const fetch = async (url, options) => {
     assert.equal(options.credentials, "include");
-    log.push(["fetch", url.split("?")[0], clock]);
+    const path = url.split("?")[0];
+    log.push(["fetch", path, clock]);
     let body;
-    if (url.startsWith("/passport/web/account/info/")) body = account;
-    else if (url.startsWith("/api/item/detail/")) body = recorded.detail;
-    else if (url.startsWith("/api/comment/list/")) {
-      const cursor = Number(new URL(url, "https://www.tiktok.com").searchParams.get("cursor"));
-      body = comments[cursor === 0 ? 0 : 1];
+    let status = 200;
+    if (path === "/passport/web/account/info/") {
+      body = account;
+      if (captchaAt === "account") captcha = true;
+    } else if (path === "/api/item/detail/") body = detail;
+    else if (path === "/api/comment/list/") {
+      const query = new URL(url, "https://www.tiktok.com").searchParams;
+      log.push(["count", query.get("count")]);
+      cursors.push(query.get("cursor"));
+      body = comments[query.get("cursor")];
     }
-    return { status: 200, text: async () => JSON.stringify(body) };
+    if (failBody === path) {
+      return { status: 429, text: async () => { throw new Error("stream reset"); } };
+    }
+    return { status, text: async () => JSON.stringify(body) };
   };
   const page = {
     async cdp(method, params) {
       log.push(["cdp", method]);
       if (method === "Network.getResponseBody") {
         const n = Number(params.requestId.split("-")[1]);
-        return { body: Buffer.from(JSON.stringify(searchBody(n))).toString("base64"), base64Encoded: true };
+        return { body: Buffer.from(JSON.stringify(results[n])).toString("base64"), base64Encoded: true };
       }
       return {};
     },
@@ -57,31 +89,34 @@ async function run(input, { account = ACCOUNT, searchPages = 3, captchaAfterScro
       assert.equal(options.timeout, 30000);
       log.push(["goto", url, clock]);
       if (gotoError) throw gotoError;
-      if (url === SEARCH_URL) answerSearch(0);
+      if (url === SEARCH_URL && !captcha) serveSearch();
     },
-    async evaluate(fn, arg) { return fn(arg); },
+    // What crosses back from the page to Node: never the viewer's account.
+    async evaluate(fn, arg) {
+      const value = await fn(arg);
+      assert.ok(!JSON.stringify(value ?? null).includes(SENTINEL), "the account body stays in the page");
+      return value;
+    },
     mouse: {
       async move() {},
       async wheel(dx, dy) {
-        scrolls += 1;
         log.push(["wheel", dy, clock]);
-        if (captchaAfterScroll && scrolls >= captchaAfterScroll) captcha = true;
-        if (scrolls < searchPages) answerSearch(scrolls);
+        if (wheelLoads) scrolled();
       },
     },
   };
   const task = { page: label => { assert.equal(label, "p1"); return page; },
                  async finish(options) { assert.equal(options.keep.length, 0); finished.push(true); } };
   const document = {
-    title: "TikTok - Make Your Day",
+    title,
     documentElement: { scrollHeight: 9000 },
     querySelector: selector => (captcha && selector.includes("captcha") ? {} : null),
   };
   const work = runInNewContext(`(async () => { ${source} })()`, {
-    INPUT: { space: "test", pace_ms: 1500, block_markers: ["verify you are human"], ...input },
+    INPUT: { space: "test", pace_ms: 1500, block_markers: ["access denied", "verify you are human"], ...input },
     taskSpace: async name => { assert.equal(name, "test"); return task; },
     document, fetch, Buffer, URL,
-    window: { scrollTo() {} },
+    window: { scrollTo() { log.push(["jump", null, clock]); scrolled(); } },
     performance: { getEntriesByType: () => [{ responseStatus: 200 }] },
     Date: { now: () => clock },
     setTimeout: (resolve, ms) => { clock += ms; resolve(); },
@@ -97,97 +132,191 @@ async function run(input, { account = ACCOUNT, searchPages = 3, captchaAfterScro
     await work;
   }
   assert.equal(finished.length, 1, "the task space is finished exactly once");
-  return { output, log };
+  return { output, log, cursors };
 }
 
-const actions = log => log.filter(([kind]) => ["goto", "fetch", "wheel"].includes(kind));
+const actions = log => log.filter(([kind]) => ["goto", "fetch", "wheel", "jump"].includes(kind));
+const kinds = log => actions(log).map(([kind]) => kind);
+const count = (log, kind) => kinds(log).filter(k => k === kind).length;
+const fetched = (log, path) => log.some(([kind, url]) => kind === "fetch" && url === path);
+const paced = log => {
+  const times = actions(log).map(([, , at]) => at);
+  for (let i = 1; i < times.length; i++) assert.ok(times[i] - times[i - 1] >= 1500, `gap ${i}`);
+};
 
 test("search reads the page's own search answers from buffered network events", async () => {
-  const { output, log } = await run({ action: "search", url: SEARCH_URL, limit: 36, max_pages: 3 });
+  const { output, log } = await run(SEARCH, { otherHost: true });
   assert.equal(output.search.length, 3);
   for (const [n, answer] of output.search.entries()) {
-    assert.equal(answer.status, 200);
+    assert.equal(answer.status, 200, "a same-path answer from another host is ignored");
     assert.equal(answer.blocked, false);
-    assert.deepEqual(answer.body.item_list, recorded.search.item_list);
-    assert.equal(answer.body.cursor, 12 * (n + 1));
+    assert.deepEqual(answer.body, pages(3)[n]);
   }
   assert.deepEqual(log.filter(([kind]) => kind === "cdp").map(([, method]) => method),
     ["Network.enable", "Network.getResponseBody", "Network.getResponseBody", "Network.getResponseBody"]);
-  assert.ok(log.findIndex(([kind]) => kind === "goto") > log.findIndex(([, m]) => m === "Network.enable"));
   assert.equal(output.signed_in, true);
   assert.equal(output.requests, 4);
-  assert.ok(!JSON.stringify(output).includes("viewer-handle-sentinel"), "the viewer's handle never leaves the page");
+  assert.ok(!JSON.stringify(output).includes(SENTINEL));
 });
 
 test("search paces page loads, scrolls and requests at least 1.5 s apart", async () => {
-  const { log } = await run({ action: "search", url: SEARCH_URL, limit: 36, max_pages: 3 });
-  const times = actions(log).map(([, , at]) => at);
-  assert.deepEqual(actions(log).map(([kind]) => kind), ["goto", "fetch", "wheel", "wheel"]);
-  for (let i = 1; i < times.length; i++) assert.ok(times[i] - times[i - 1] >= 1500, `gap ${i}`);
+  const { log } = await run(SEARCH);
+  assert.deepEqual(kinds(log), ["goto", "fetch", "wheel", "wheel"]);
+  paced(log);
 });
 
-test("search scrolls only for results it still needs and stops when TikTok has no more", async () => {
-  let { log } = await run({ action: "search", url: SEARCH_URL, limit: 3, max_pages: 3 });
-  assert.equal(actions(log).filter(([kind]) => kind === "wheel").length, 0);
-  ({ log } = await run({ action: "search", url: SEARCH_URL, limit: 36, max_pages: 3 }, { searchPages: 2 }));
-  assert.equal(actions(log).filter(([kind]) => kind === "wheel").length, 1);
+test("a jump to the bottom is tried, paced and counted, only when the wheel loads nothing", async () => {
+  const { output, log } = await run(SEARCH, { wheelLoads: false });
+  assert.deepEqual(kinds(log), ["goto", "fetch", "wheel", "jump", "wheel", "jump"]);
+  paced(log);
+  assert.equal(output.search.length, 3);
+  assert.equal(output.requests, 6);
 });
 
-test("search stops at the first captcha and keeps what it read", async () => {
-  const { output, log } = await run({ action: "search", url: SEARCH_URL, limit: 36, max_pages: 3 },
-    { captchaAfterScroll: 1 });
+test("search stops at its page budget while TikTok still has more", async () => {
+  const { output, log } = await run(SEARCH, { results: pages(4) });
+  assert.equal(count(log, "wheel"), 2);
+  assert.equal(output.search.length, 3);
+  assert.equal(output.search.at(-1).body.has_more, 1);
+});
+
+test("search scrolls only for distinct videos it still needs", async () => {
+  let { log } = await run({ ...SEARCH, limit: 3 });
+  assert.equal(count(log, "wheel"), 0);
+  ({ log } = await run(SEARCH, { results: pages(2) }));
+  assert.equal(count(log, "wheel"), 1);
+  // Page two repeats a video of page one and holds a null row: 5 distinct videos, not 6.
+  const first = searchPage(0, true, ["7000000000000000000", "7000000000000000001", "7000000000000000002", "7000000000000000003"]);
+  const second = searchPage(1, true, ["7100000000000000000", "7000000000000000003", "7100000000000000002", "7100000000000000003"]);
+  second.item_list.push(null);
+  ({ log } = await run({ ...SEARCH, limit: 6 }, { results: [first, second, searchPage(2, false)] }));
+  assert.equal(count(log, "wheel"), 2);
+});
+
+test("search makes no request after a refused first answer", async () => {
+  for (const searchStatus of [401, 403, 429]) {
+    const { output, log } = await run(SEARCH, { searchStatus });
+    assert.equal(output.search.length, 1);
+    assert.equal(output.search[0].status, searchStatus);
+    assert.deepEqual(kinds(log), ["goto"]);
+  }
+});
+
+test("a captcha in place of the first results is a blocked answer, with no request after it", async () => {
+  const { output, log } = await run(SEARCH, { captcha: "load" });
+  assert.equal(output.blocked, true);
+  assert.deepEqual(kinds(log), ["goto"]);
+});
+
+test("a captcha in place of later results is a blocked answer after the pages read", async () => {
+  const { output, log } = await run(SEARCH, { captcha: "scroll" });
   assert.deepEqual(output.search.map(a => a.blocked), [false, true]);
-  assert.equal(actions(log).filter(([kind]) => kind === "wheel").length, 1);
+  assert.equal(output.search[1].body, null);
+  assert.deepEqual(kinds(log), ["goto", "fetch", "wheel"], "no fallback scroll after the captcha");
+  assert.equal(output.stalled, undefined);
 });
 
-test("search stops at a refused answer", async () => {
-  const { output, log } = await run({ action: "search", url: SEARCH_URL, limit: 36, max_pages: 3 },
-    { searchStatus: 429 });
-  assert.equal(output.search.length, 1);
-  assert.equal(output.search[0].status, 429);
-  assert.equal(actions(log).filter(([kind]) => kind === "wheel").length, 0);
+test("a captcha during the account check stops search and read before another request", async () => {
+  let { output, log } = await run(SEARCH, { captcha: "account" });
+  assert.deepEqual(output.search.map(a => a.blocked), [false, true]);
+  assert.deepEqual(kinds(log), ["goto", "fetch"]);
+  ({ output, log } = await run(READ, { captcha: "account" }));
+  assert.equal(output.blocked, true);
+  assert.ok(!fetched(log, "/api/item/detail/"));
+  ({ output } = await run({ action: "check" }, { captcha: "account" }));
+  assert.equal(output.blocked, true);
 });
 
-test("read fetches details and pages comments by cursor from /explore", async () => {
-  const { output, log } = await run({ action: "read", id: VIDEO, comments: 20, comment_requests: 2 });
-  assert.equal(log.find(([kind]) => kind === "goto")[1], "https://www.tiktok.com/explore");
+test("block phrases are read from the title everywhere but the search page", async () => {
+  const title = "access denied | TikTok";
+  let { output } = await run(SEARCH, { title });
+  assert.equal(output.blocked, false);
+  assert.equal(output.search.length, 3);
+  ({ output } = await run(READ, { title }));
+  assert.equal(output.blocked, true);
+  assert.equal(output.detail, undefined);
+});
+
+test("signed_in is false only for TikTok's signed-out answer", async () => {
+  let { output } = await run({ action: "check" }, { account: SIGNED_OUT });
+  assert.equal(output.signed_in, false);
+  for (const account of [{}, { data: {} }, { data: { error_code: 7 }, message: "error" }, null]) {
+    ({ output } = await run({ action: "check" }, { account }));
+    assert.equal(output.signed_in, null, JSON.stringify(account));
+  }
+});
+
+test("a failed body read keeps the HTTP status", async () => {
+  const { output, log } = await run(READ, { failBody: "/api/item/detail/" });
+  assert.deepEqual(output.detail, { status: 429, body: null, blocked: false });
+  assert.ok(!fetched(log, "/api/comment/list/"));
+});
+
+test("read fetches details and pages comments by each cursor TikTok sends", async () => {
+  const { output, log, cursors } = await run({ ...READ, comment_page: 7 });
   assert.deepEqual(actions(log).map(([kind, url]) => [kind, url]), [
     ["goto", "https://www.tiktok.com/explore"], ["fetch", "/passport/web/account/info/"],
     ["fetch", "/api/item/detail/"], ["fetch", "/api/comment/list/"], ["fetch", "/api/comment/list/"]]);
-  const times = actions(log).map(([, , at]) => at);
-  for (let i = 1; i < times.length; i++) assert.ok(times[i] - times[i - 1] >= 1500, `gap ${i}`);
+  paced(log);
+  assert.deepEqual(cursors, ["0", String(recorded.comments[0].cursor)]);
+  assert.deepEqual(log.filter(([kind]) => kind === "count").map(([, value]) => value), ["7", "7"]);
   assert.deepEqual(output.detail.body, recorded.detail);
   assert.deepEqual(output.comments.map(a => a.body), recorded.comments);
-  assert.ok(!JSON.stringify(output).includes("viewer-handle-sentinel"));
+  assert.ok(!JSON.stringify(output).includes(SENTINEL));
 });
 
 test("read with no comments asked makes no comment request", async () => {
-  const { output, log } = await run({ action: "read", id: VIDEO, comments: 0, comment_requests: 0 });
+  const { output, log } = await run({ ...READ, comments: 0, comment_requests: 0 });
   assert.deepEqual(output.comments, []);
-  assert.ok(!log.some(([, url]) => url === "/api/comment/list/"));
+  assert.ok(!fetched(log, "/api/comment/list/"));
 });
 
-test("read stops comment paging at the request budget", async () => {
-  const pages = [{ ...recorded.comments[0] }, { ...recorded.comments[1], has_more: 1 }];
-  const { output } = await run({ action: "read", id: VIDEO, comments: 100, comment_requests: 2 }, { comments: pages });
-  assert.equal(output.comments.length, 2);
+test("comment paging stops at the request budget, a repeated cursor or a missing one", async () => {
+  const more = { ...recorded.comments[1], has_more: 1, cursor: 9 };
+  let { cursors } = await run({ ...READ, comments: 100, comment_requests: 2 }, { comments: { ...commentPages, 3: more } });
+  assert.deepEqual(cursors, ["0", "3"]);
+  for (const cursor of [0, undefined, "3"]) {
+    ({ cursors } = await run({ ...READ, comments: 100, comment_requests: 6 },
+      { comments: { 0: { ...recorded.comments[0], cursor } } }));
+    assert.deepEqual(cursors, ["0"], `cursor ${cursor}`);
+  }
+});
+
+test("comment paging counts distinct comments of this video", async () => {
+  const [a, b, c] = recorded.comments[0].comments;
+  const [d, e] = recorded.comments[1].comments;
+  const elsewhere = { ...e, cid: "7999999999999999999", aweme_id: "7000000000000000000" };
+  const comments = {
+    0: { status_code: 0, comments: [a, b, c], cursor: 3, has_more: 1 },
+    3: { status_code: 0, comments: [c, d, null, elsewhere], cursor: 7, has_more: 1 },
+    7: { status_code: 0, comments: [e], cursor: 8, has_more: 0 },
+  };
+  const { cursors } = await run({ ...READ, comments: 6, comment_requests: 3 }, { comments });
+  assert.deepEqual(cursors, ["0", "3", "7"]);
+});
+
+test("comments start only after a successful answer with the asked video", async () => {
+  const other = { ...recorded.detail, itemInfo: { itemStruct: { ...recorded.detail.itemInfo.itemStruct, id: "7000000000000000000" } } };
+  for (const detail of [{}, { status_msg: "" }, { itemInfo: recorded.detail.itemInfo }, { statusCode: 0, status_code: 10204 }, { statusCode: 0, status_code: 0 }, other]) {
+    const { log } = await run(READ, { detail });
+    assert.ok(!fetched(log, "/api/comment/list/"), JSON.stringify(detail).slice(0, 80));
+  }
 });
 
 test("a signed-out session reads nothing past the account check", async () => {
-  const { output, log } = await run({ action: "read", id: VIDEO, comments: 20, comment_requests: 2 },
-    { account: { data: { captcha: "", error_code: 4 }, message: "error" } });
+  const { output, log } = await run(READ, { account: SIGNED_OUT });
   assert.equal(output.signed_in, false);
   assert.equal(output.detail, undefined);
-  assert.ok(!log.some(([, url]) => url === "/api/item/detail/"));
+  assert.ok(!fetched(log, "/api/item/detail/"));
 });
 
 test("check loads /explore and reports only whether TikTok is signed in", async () => {
   const { output, log } = await run({ action: "check" });
-  assert.deepEqual(actions(log).map(([kind]) => kind), ["goto", "fetch"]);
+  assert.deepEqual(kinds(log), ["goto", "fetch"]);
   assert.deepEqual(output, { status: 200, blocked: false, signed_in: true, account_status: 200, requests: 2 });
 });
 
 test("a failed page load still finishes the task space", async () => {
-  await run({ action: "search", url: SEARCH_URL, limit: 12, max_pages: 3 }, { gotoError: new Error("navigation failed") });
-  await run({ action: "read", id: VIDEO, comments: 20, comment_requests: 2 }, { gotoError: new Error("navigation failed") });
+  await run({ ...SEARCH, limit: 12 }, { gotoError: new Error("navigation failed") });
+  await run(READ, { gotoError: new Error("navigation failed") });
 });

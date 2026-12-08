@@ -1,11 +1,19 @@
 // Run by `ego-browser nodejs -e` with `const INPUT = {...};` prepended by rsrc.channels.tiktok.
 // INPUT: {action: "search"|"read"|"check", space, pace_ms, block_markers,
-//         url, limit, max_pages (search), id, comments, comment_requests (read)}.
+//         url, limit, max_pages (search), id, comments, comment_page, comment_requests (read)}.
 // Loads one TikTok page in its own task space, collects TikTok's own API answers as they came,
 // closes the space, and prints one `RSRC_TIKTOK <json>` line. All interpretation happens in Python.
 
+const ORIGIN = "https://www.tiktok.com";
 const SEARCH_PATH = "/api/search/item/full/";
-const EXPLORE = "https://www.tiktok.com/explore";
+const EXPLORE = ORIGIN + "/explore";
+const ACCOUNT_URL = "/passport/web/account/info/?aid=1459";
+const DETAIL_URL = id => `/api/item/detail/?aid=1988&itemId=${id}`;
+const COMMENTS_URL = (id, cursor) =>
+  `/api/comment/list/?aid=1988&aweme_id=${id}&count=${INPUT.comment_page}&cursor=${cursor}`;
+// The search page's title holds the query, so there only the captcha itself counts as a block.
+const MARKERS = INPUT.action === "search" ? [] : INPUT.block_markers;
+const REFUSALS = [401, 403, 429];
 const out = { status: null, blocked: false, signed_in: null, account_status: null, requests: 0 };
 let last = null;
 
@@ -30,34 +38,66 @@ function pageState(markers) {
 }
 
 async function getJson(url) {
+  let status = null;
   try {
     const response = await fetch(url, { credentials: "include" });
-    const text = await response.text();
-    let body = null;
-    try { body = JSON.parse(text); } catch { body = null; }
-    return { status: response.status, body };
+    status = response.status;
+    return { status, body: JSON.parse(await response.text()) };
   } catch {
-    return { status: null, body: null };
+    return { status, body: null };
   }
 }
 
-const blocked = async page => (await page.evaluate(pageState, INPUT.block_markers)).blocked;
-const refused = () => out.blocked || [401, 403, 429].includes(out.status);
-const clean = answer => answer.status === 200 && answer.body !== null && typeof answer.body === "object" &&
-  (answer.body.statusCode || answer.body.status_code || 0) === 0;
+// Runs in the page: only whether the answer names a user, and its status, come back to Node.
+// false needs TikTok's signed-out answer; any other shape is null, which Python reports as unread.
+async function accountCheck(url) {
+  let status = null;
+  try {
+    const response = await fetch(url, { credentials: "include" });
+    status = response.status;
+    const body = JSON.parse(await response.text());
+    const data = body && typeof body === "object" ? body.data : null;
+    if (status !== 200 || !data || typeof data !== "object") return { status, signed_in: null };
+    if (typeof data.username === "string" && data.username) return { status, signed_in: true };
+    return { status, signed_in: body.message === "error" && data.error_code === 4 ? false : null };
+  } catch {
+    return { status, signed_in: null };
+  }
+}
+
+const blocked = async page => (await page.evaluate(pageState, MARKERS)).blocked;
+const refused = () => out.blocked || REFUSALS.includes(out.status);
+const refusal = answer => answer.blocked || REFUSALS.includes(answer.status);
+const BLOCKED = { status: null, body: null, blocked: true };
+
+// A success needs at least one status field, and every one present must be 0.
+function clean(answer) {
+  const body = answer.body;
+  if (answer.status !== 200 || !body || typeof body !== "object") return false;
+  const codes = ["statusCode", "status_code"].filter(key => key in body).map(key => body[key]);
+  return codes.length > 0 && codes.every(code => code === 0);
+}
+
+const rows = (body, key) => Array.isArray(body?.[key]) ? body[key].filter(row => row && typeof row === "object") : [];
+// The same rows Python turns into items, so a page is fetched only for results still missing.
+const usableVideo = item => !item.isAd && typeof item.id === "string" && /^\d{10,25}$/.test(item.id) &&
+  typeof item.author?.uniqueId === "string" && item.author.uniqueId !== "";
+const usableComment = row => typeof row.cid === "string" && /^\d+$/.test(row.cid) &&
+  (row.aweme_id === undefined || row.aweme_id === null || row.aweme_id === INPUT.id);
 
 async function load(page, url) {
   await pace();
   await page.goto(url, { timeout: 30000 });
-  Object.assign(out, await page.evaluate(pageState, INPUT.block_markers));
+  Object.assign(out, await page.evaluate(pageState, MARKERS));
 }
 
-// Only whether the account answer names a user leaves the page: never the user.
+// The page is sampled again after the check: a captcha that appeared meanwhile stops the command.
 async function signIn(page) {
   await pace();
-  const answer = await page.evaluate(getJson, "/passport/web/account/info/?aid=1459");
+  const answer = await page.evaluate(accountCheck, ACCOUNT_URL);
   out.account_status = answer.status;
-  out.signed_in = answer.status === 200 && answer.body ? Boolean(answer.body.data?.username) : null;
+  out.signed_in = answer.signed_in;
+  if (await blocked(page)) out.blocked = true;
 }
 
 async function fetchAnswer(page, url) {
@@ -73,7 +113,14 @@ function searchAnswers(page) {
   const seen = new Map();
   const order = [];
   let taken = 0;
-  const isSearch = url => { try { return new URL(url).pathname === SEARCH_PATH; } catch { return false; } };
+  const isSearch = url => {
+    try {
+      const parsed = new URL(url);
+      return parsed.origin === ORIGIN && parsed.pathname === SEARCH_PATH;
+    } catch {
+      return false;
+    }
+  };
   async function drain() {
     for (const event of await page.events()) {
       const params = event.params || {};
@@ -93,6 +140,7 @@ function searchAnswers(page) {
       return null;
     }
   }
+  // The next search answer, or a blocked one when a captcha replaced the results; null if neither came.
   return async function next(timeout) {
     const deadline = Date.now() + timeout;
     for (;;) {
@@ -103,11 +151,17 @@ function searchAnswers(page) {
         taken += 1;
         return { status: seen.get(id).status, body: await body(id), blocked: await blocked(page) };
       }
-      if (timedOut) return null;
+      if (timedOut) return (await blocked(page)) ? BLOCKED : null;
       await sleep(250);
     }
   };
 }
+
+// The wheel loads the next result page; a jump to the bottom is tried, paced, only when it does not.
+const SCROLLS = [
+  async page => { await page.mouse.move(640, 480); await page.mouse.wheel(0, 4000); },
+  page => page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight)),
+];
 
 async function search(page) {
   out.search = [];
@@ -117,17 +171,24 @@ async function search(page) {
   const next = searchAnswers(page);
   let answer = await next(15000);
   if (answer) out.search.push(answer);
+  if (answer && refusal(answer)) return;
   await signIn(page);
-  const kept = () => out.search.flatMap(a => a.body?.item_list || []).filter(item => !item.isAd).length;
+  if (out.blocked) {
+    out.search.push(BLOCKED);
+    return;
+  }
+  const found = () => new Set(out.search.flatMap(a => rows(a.body, "item_list")).filter(usableVideo).map(v => v.id)).size;
   while (out.signed_in && answer && clean(answer) && !answer.blocked && answer.body.has_more &&
-         out.search.length < INPUT.max_pages && kept() < INPUT.limit) {
-    await pace();
-    await page.mouse.move(640, 480);
-    await page.mouse.wheel(0, 4000);
-    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    answer = await next(10000);
-    if (!answer) out.stalled = true;
-    else out.search.push(answer);
+         out.search.length < INPUT.max_pages && found() < INPUT.limit) {
+    answer = null;
+    for (const scroll of SCROLLS) {
+      await pace();
+      await scroll(page);
+      answer = await next(10000);
+      if (answer) break;
+    }
+    if (answer) out.search.push(answer);
+    else out.stalled = true;
   }
 }
 
@@ -135,18 +196,22 @@ async function read(page) {
   await load(page, EXPLORE);
   if (refused()) return;
   await signIn(page);
-  if (!out.signed_in) return;
-  out.detail = await fetchAnswer(page, `/api/item/detail/?aid=1988&itemId=${INPUT.id}`);
+  if (refused() || !out.signed_in) return;
+  out.detail = await fetchAnswer(page, DETAIL_URL(INPUT.id));
   out.comments = [];
-  if (!clean(out.detail) || out.detail.blocked) return;
+  const item = out.detail.body?.itemInfo?.itemStruct;
+  if (!clean(out.detail) || out.detail.blocked || !item || item.id !== INPUT.id) return;
+  const cids = new Set();
+  const cursors = new Set();
   let cursor = 0;
-  let count = 0;
-  while (out.comments.length < INPUT.comment_requests && count < INPUT.comments) {
-    const answer = await fetchAnswer(page, `/api/comment/list/?aid=1988&aweme_id=${INPUT.id}&count=20&cursor=${cursor}`);
+  while (out.comments.length < INPUT.comment_requests && cids.size < INPUT.comments) {
+    cursors.add(cursor);
+    const answer = await fetchAnswer(page, COMMENTS_URL(INPUT.id, cursor));
     out.comments.push(answer);
     if (!clean(answer) || answer.blocked || !answer.body.has_more) return;
-    count += (answer.body.comments || []).length;
+    for (const row of rows(answer.body, "comments")) if (usableComment(row)) cids.add(row.cid);
     cursor = answer.body.cursor;
+    if (!Number.isInteger(cursor) || cursors.has(cursor)) return;
   }
 }
 
