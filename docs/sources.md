@@ -13,6 +13,7 @@ This page has the full command syntax, what each source needs, and what each sou
 | App Store | `rsrc appstore search NAME [--country CC]`, `rsrc appstore read ID_OR_URL_OR_NAME [--country CC] [--sort helpful] [--limit N] [--max-requests N]` |
 | LinkedIn | `rsrc linkedin read URL` (public post and comments) |
 | Instagram | `rsrc instagram read URL [--download DIR]` (public post or reel with media) |
+| TikTok | `rsrc tiktok search QUERY [--limit N] [--since YYYY-MM-DD]`, `rsrc tiktok read URL_OR_ID [--comments N] [--words N]` (details, transcript and top-level comments) |
 | All | `rsrc check [CHANNEL…] [--live-x] [--live-reddit]` |
 
 ## What each source needs
@@ -25,6 +26,7 @@ This page has the full command syntax, what each source needs, and what each sou
 | `appstore` | Nothing. Apple's public storefront review feed can lag by a day or two |
 | `linkedin` | Nothing |
 | `instagram` | [Ego Lite](https://lite.ego.app/) running with `ego-browser` on PATH. `--download` also needs `curl` |
+| `tiktok` | [Ego Lite](https://lite.ego.app/) running with `ego-browser` on PATH, signed in to TikTok |
 | `reddit` | For search, share links and live thread reads: [Ego Lite](https://lite.ego.app/) running, with its `ego-browser` command on your `PATH`, or Google Chrome after `rsrc reddit connect` (the `reddit-chrome` backend, experimental, which also runs on Linux, where Ego Lite does not). Without either, `reddit read` uses the Arctic Shift archive and needs nothing |
 
 On a Mac with Homebrew: `brew install yt-dlp deno`.
@@ -80,6 +82,10 @@ Read an iOS or Mac app by ID or URL to get the listing followed by written revie
 `rsrc instagram read URL [--download DIR]` reads a public photo post, carousel, or reel. It fetches the caption and author from Instagram, then submits the canonical post URL to FastDL in Ego Lite. No Instagram login is needed.
 
 The item has a thumbnail and expiring links in `raw.media`. Use `--download DIR` to save the files and get a local `path` for each. See the limits and error behavior in the [Instagram reference](../skills/research-sources/references/instagram.md). Run `rsrc check instagram` to test the two services with a public post.
+
+## TikTok
+
+`rsrc tiktok search QUERY` returns the videos on the Videos tab of TikTok's search, ads dropped, up to 36. `rsrc tiktok read URL_OR_ID` returns one video with its transcript in `raw.transcript`, then its top-level comments. Both act as the TikTok account signed in to Ego Lite, in a temporary task space, and wait at least 1.5 seconds between requests. TikTok's terms forbid automated collection, so keep volume low. The caption file comes from TikTok's file server in one request with no cookies. A short link returns `usage`. See the limits and error behavior in the [TikTok reference](../skills/research-sources/references/tiktok.md). Run `rsrc check tiktok` to check the login.
 
 ## LinkedIn
 

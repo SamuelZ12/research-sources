@@ -1,6 +1,6 @@
 ---
 name: research-sources
-description: Use for direct reads or searches web search misses on X/Twitter, LinkedIn posts and profiles, Instagram posts and reels, Reddit and Hacker News, YouTube videos and transcripts, or Apple App Store reviews. Also checks which sources work.
+description: Use for direct reads or searches web search misses on X/Twitter, LinkedIn posts and profiles, Instagram posts and reels, TikTok videos, comments and transcripts, Reddit and Hacker News, YouTube videos and transcripts, or Apple App Store reviews. Also checks which sources work.
 ---
 
 # research-sources (`rsrc`)
@@ -30,6 +30,8 @@ Before your first command on a channel, read that channel's file. The files are 
 | A public LinkedIn post and its comments | `rsrc linkedin read URL` | `references/linkedin.md` |
 | Who a LinkedIn profile belongs to: name, company, location, first school, followers | `rsrc linkedin profile URL` | `references/linkedin.md` |
 | A public Instagram post or reel and its media | `rsrc instagram read URL [--download DIR]` | `references/instagram.md` |
+| TikTok videos on a topic | `rsrc tiktok search QUERY [--limit 12] [--since YYYY-MM-DD]` | `references/tiktok.md` |
+| One TikTok video: its details, transcript and top-level comments | `rsrc tiktok read URL_OR_ID [--comments 20] [--words 5000]` | `references/tiktok.md` |
 | Which channels work right now | `rsrc check [CHANNEL …]` | "Act on the result" below |
 
 No command searches several sites at once. For "what are people saying about TOPIC lately", choose channels by question from the table. Nothing merges, ranks or filters across channels: each list is that site's own results in that site's order. For "A vs B", search each side.
@@ -52,7 +54,7 @@ Every command prints exactly one JSON object on stdout.
 
 | Exit | Meaning | Action |
 |---|---|---|
-| `0` | At least one item | Use `items`. Still check `meta.failed`, `meta.truncated`, `meta.sources` for `check`, and `raw.transcript.status` for `youtube read` |
+| `0` | At least one item | Use `items`. Still check `meta.failed`, `meta.truncated`, `meta.sources` for `check`, and `raw.transcript.status` for `youtube read` and `tiktok read` |
 | `66` | Ran fine, zero items | Report it as empty for that query or window. Broaden the query once at most |
 | `2` | `usage` or `config` (may include App Store candidates) | See `error.code` below |
 | `1` | Runtime failure | See `error.code` below. Use any partial `items` |
@@ -79,6 +81,7 @@ The channel's file lists the messages that change an action below. Check it befo
 - **YouTube.** `rate_limited` or `blocked` stops all `rsrc youtube`, search and `check youtube` included. A `source_blocked` transcript status counts as `blocked`.
 - **LinkedIn.** `blocked`, `rate_limited` or `auth_failed` stops LinkedIn access, including `check linkedin` and a bare `rsrc check`, which read a public post.
 - **Instagram.** `blocked`, `rate_limited` or `auth_failed` stops Instagram reads and `check instagram`. The public read needs no login.
+- **TikTok.** `blocked`, `rate_limited` or `auth_failed` stops all `rsrc tiktok` and `check tiktok`, and any TikTok page in Ego Lite, which uses the same account. A `caption_refused` transcript status comes from TikTok's file server, which sees no account, and does not stop the channel.
 - **Hacker News and the App Store.** `rate_limited` stops the whole channel.
 
-**Check.** After an unexpected failure, check the affected channel by name. Skip channels already stopped. A bare `rsrc check` probes a public LinkedIn post, a public App Store search, the HN front page, YouTube metadata through yt-dlp, local X settings and the local Ego Lite connection (without Ego Lite, the saved Chrome connection if there is one, else one archived Reddit thread from Arctic Shift). `--live-x` adds a public post read, and a FxTwitter search if FxTwitter is in the search order. It never proves signed-in X search. `--live-reddit` adds a Reddit search page in Ego Lite or the configured Chrome. `rsrc check instagram` probes one public post and its FastDL media links. The bare check skips Instagram.
+**Check.** After an unexpected failure, check the affected channel by name. Skip channels already stopped. A bare `rsrc check` probes a public LinkedIn post, a public App Store search, the HN front page, YouTube metadata through yt-dlp, local X settings and the local Ego Lite connection (without Ego Lite, the saved Chrome connection if there is one, else one archived Reddit thread from Arctic Shift). `--live-x` adds a public post read, and a FxTwitter search if FxTwitter is in the search order. It never proves signed-in X search. `--live-reddit` adds a Reddit search page in Ego Lite or the configured Chrome. `rsrc check instagram` probes one public post and its FastDL media links. `rsrc check tiktok` loads one TikTok page in Ego Lite and checks the login. The bare check skips Instagram and TikTok.
