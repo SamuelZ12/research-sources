@@ -102,11 +102,11 @@ def _decoded_headers(headers):
     return headers
 
 
-def read_response(response):
-    """Read wire bytes, retaining an error status even when the transfer ends early."""
+def read_response(response, limit=None):
+    """Read wire bytes, at most `limit` of them, retaining an error status even when the transfer ends early."""
     status, headers = response.status, response.headers
     try:
-        data = response.read()
+        data = response.read(limit)
     except http.client.IncompleteRead:
         if status >= 300:
             return status, _decoded_headers(headers), b""
@@ -138,19 +138,19 @@ def _decoded(method, status, headers, data, *, sniff_gzip=False):
     return status, _decoded_headers(headers), data
 
 
-def _open(opener, method, url, headers, body, *, timeout=TIMEOUT_S):
+def _open(opener, method, url, headers, body, *, timeout=TIMEOUT_S, limit=None):
     request = urllib.request.Request(url, data=body, headers=_wire_headers(headers), method=method)
     try:
         response = opener.open(request, timeout=timeout)
     except urllib.error.HTTPError as exc:
         response = exc
     with response:
-        return read_response(response)
+        return read_response(response, limit)
 
 
-def single_hop_response(method, url, headers, body):
-    """Return the response headers and body, including for an unfollowed redirect."""
-    return _open(_no_redirects, method, url, headers, body)
+def single_hop_response(method, url, headers, body, *, limit=None):
+    """Return the response headers and body (at most `limit` bytes of it), including for an unfollowed redirect."""
+    return _open(_no_redirects, method, url, headers, body, limit=limit)
 
 
 def single_hop_transport(method, url, headers, body):

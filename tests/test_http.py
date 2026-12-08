@@ -184,6 +184,33 @@ def test_single_hop_transport_exposes_redirect_headers_without_following():
         server.server_close()
 
 
+def test_single_hop_response_stops_reading_at_its_limit():
+    import http.server
+    import threading
+
+    from rsrc.http import single_hop_response
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.0"  # no Content-Length: the body ends when the connection closes
+
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"x" * 100_000)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        status, _, data = single_hop_response("GET", f"http://127.0.0.1:{server.server_port}/", {}, None, limit=10)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert (status, data) == (200, b"x" * 10)
+
+
 @pytest.mark.parametrize("reuse", [False, True])
 @pytest.mark.parametrize("override", [False, True])
 def test_gzip_negotiation_and_decoded_headers(monkeypatch, reuse, override):
