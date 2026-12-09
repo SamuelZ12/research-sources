@@ -169,10 +169,13 @@ def run_search(args, ctx) -> dict:
     if page.get("lost_results") and not access_error:
         access_error = page_failure(page, "search")
     if not records:
-        code, message = access_error or page_failure(page, "search")
-        if page.get("search_page") and (not comment_threads or code == "upstream_error"):
+        access_error = access_error or access_failure(page)
+        # Reddit's results page shows the query in its title and empty-result text, so a block phrase
+        # there can be the query itself. A block page has no results tabs; a refusing status is above.
+        if page.get("search_page") and not access_error:
             attempt["outcome"] = "no_results"
             return env.envelope(CHANNEL, "search", input_, backend, meta=meta)
+        code, message = access_error or page_failure(page, "search")
         attempt["outcome"] = code
         return env.envelope(CHANNEL, "search", input_, backend, meta=meta, error=env.error(code, message))
     items, seen = [], set()
@@ -546,7 +549,7 @@ def _load_chrome(ctx, input_: dict) -> tuple[dict | None, tuple[str, str] | None
         return None, (e.code, str(e)), env.attempt(CHROME_BACKEND, e.code, ms=env.elapsed_ms(started))
     ms = env.elapsed_ms(started)
     if input_["action"] != "batch" and not page.get("posts") and not page.get("post") and \
-            checks.is_block_page(page.get("title"), page.get("page_text")):
+            not page.get("search_page") and checks.is_block_page(page.get("title"), page.get("page_text")):
         message = (f"Reddit showed a human check or block page at {page.get('url') or 'the page'}. "
                    "If it is a check, open it in the rsrc Chrome profile (rsrc reddit connect opens that "
                    "window), complete the check, then rerun once.")

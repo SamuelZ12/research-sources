@@ -197,6 +197,9 @@ def test_unsupported_archive_inputs_fail_without_network(run, args):
     ((200, b"<html>security check</html>"), "blocked"),
     ((403, b"{}"), "blocked"),
     ((401, b"{}"), "auth_failed"),
+    ((502, b"<html><head><title>502 Bad Gateway</title></head><body><center>cloudflare</center></body></html>"),
+     "upstream_error"),
+    ((503, {"cf-mitigated": "challenge"}, b"<html><title>Just a moment...</title></html>"), "blocked"),
     ((200, b"[" * 100000), "upstream_error"),
     ((302, {"Location": "https://reddit.com/"}, b""), "upstream_error"),
     ((200, b'{"data":[],"error":"Query timed out"}'), "upstream_error"),
@@ -219,6 +222,14 @@ def test_failed_comment_fetch_keeps_post_but_exits_nonzero(run, upstream, error)
     code, out, urls = run(["reddit", "read", POST_URL], (200, POST), upstream)
     assert code == 1 and not out["ok"] and out["error"]["code"] == error
     assert urls == [POST_API, TREE_API] and len(out["items"]) == 1
+
+
+def test_archive_query_timeout_keeps_the_archives_reason(run):
+    """Recorded live Dec 8 2026 for the 24,213-comment thread z1c9z: the tree query timed out."""
+    code, out, _ = run(["reddit", "read", POST_URL], (200, POST),
+                       (422, b'{"data":null,"error":"Timeout. Maybe slow down a bit"}'))
+    assert code == 1 and out["error"]["code"] == "upstream_error" and len(out["items"]) == 1
+    assert "Timeout. Maybe slow down a bit" in out["error"]["message"]
 
 
 def test_zero_comment_thread_is_a_real_post_only_result(run):

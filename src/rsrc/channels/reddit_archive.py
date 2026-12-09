@@ -31,9 +31,11 @@ def _rows(client, path, **params):
         seconds = headers.get("X-RateLimit-Reset") or headers.get("Retry-After")
         wait = f" (reset in {seconds} s)" if isinstance(seconds, str) and seconds.isdecimal() else ""
         raise http.RateLimited(f"Arctic Shift rate limit (HTTP 429){wait}. Stopped without retrying.")
-    http.raise_refusal(status, body, "Arctic Shift")
+    # Cloudflare, in front of the archive, answers an outage with an HTML 5xx page; a challenge says so.
+    if status < 500 or headers.get("cf-mitigated"):
+        http.raise_refusal(status, body, "Arctic Shift")
     if status != 200:
-        raise http.HttpError(f"Arctic Shift returned HTTP {status} for {path}")
+        raise http.HttpError(f"Arctic Shift returned HTTP {status} for {path}{_reason(body)}")
     try:
         data = json.loads(body)
     except (ValueError, UnicodeError, RecursionError):  # a long reply chain can exceed the decoder's depth
@@ -41,6 +43,17 @@ def _rows(client, path, **params):
     if not isinstance(data, dict) or data.get("error") or not isinstance(data.get("data"), list):
         raise http.HttpError(f"Arctic Shift returned an unexpected response for {path}")
     return data["data"]
+
+
+def _reason(body):
+    """The archive's own explanation of a failed answer, such as HTTP 422 "Timeout. Maybe slow down
+    a bit" for a very large thread, as " (...)", or ""."""
+    try:
+        data = json.loads(body)
+    except (ValueError, UnicodeError, RecursionError):
+        return ""
+    reason = data.get("error") if isinstance(data, dict) else None
+    return f" ({reason.strip()[:200]})" if isinstance(reason, str) and reason.strip() else ""
 
 
 def _int(value):
