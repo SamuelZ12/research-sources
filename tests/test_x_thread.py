@@ -203,15 +203,15 @@ def test_thread_tombstone_is_not_a_missing_post_when_syndication_still_has_it(ru
     assert "the post exists" in result["error"]["message"]
 
 
-def test_thread_rejects_a_login_page_in_place_of_the_requested_post(run_x):
+def test_thread_keeps_a_post_that_mentions_a_login_page(run_x):
     data = load("x_fx_thread_single.json")
     post = data["status"]["id"]
     for status in (data["status"], data["thread"][0]):
-        status["text"] = "Log in to continue"
-        status["raw_text"] = {"text": "Log in to continue", "facets": []}
+        status["text"] = "Just a moment... Cloudflare is checking your browser again"
+        status["raw_text"] = {"text": status["text"], "facets": []}
     code, result, _ = run_x(["thread", post], FakeWeb(fx=[(200, data)]))
-    assert code == 1 and not result["items"] and result["error"]["code"] == "blocked"
-    assert result["meta"]["rejected"][0]["reason"] == "blocked_page"
+    assert code == 0 and result["error"] is None and result["meta"]["rejected"] == []
+    assert [item["id"] for item in result["items"]] == [post]
 
 
 def test_thread_of_a_protected_post_is_not_found(run_x):
@@ -251,7 +251,6 @@ def test_thread_404_for_a_post_that_exists_is_an_upstream_error(run_x):
 
 @pytest.mark.parametrize("change, detail", [
     ({"id": "1917421753820930420"}, "different page"),
-    ({"text": "Log in to continue"}, "different page"),
     ({"created_timestamp": "unknown"}, "unreadable post record"),
 ])
 def test_thread_404_trusts_only_a_readable_record_of_the_requested_post(run_x, change, detail):

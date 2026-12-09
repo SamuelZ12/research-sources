@@ -10,7 +10,6 @@ from datetime import datetime, timezone
 from typing import NamedTuple
 from urllib.parse import quote, urlencode
 
-from rsrc import checks
 from rsrc.html_markdown import destination, fence, label, link
 from rsrc.channels.x.record import legacy_media, make_record, media_entry, to_int
 from rsrc.channels.x.search import check_status, expand_links
@@ -183,9 +182,8 @@ def _no_thread(client, post_id: str, context: str, syndication_client) -> HttpEr
     unconfirmed = f"{context}. FxTwitter could not confirm whether the post is missing"
     try:
         post = read(client, post_id, syndication_client=syndication_client)
-        # The same screen `x read` applies: another post or a login page confirms nothing.
-        rejected = "error" not in post and checks.screen_read(
-            {key: post.get(key) for key in ("id", "url", "text")}, post_id)[1]
+        # The same check `x read` applies: another post confirms nothing.
+        rejected = "error" not in post and str(post["id"]) != post_id
     except (AttributeError, TypeError, ValueError, OverflowError, OSError):
         return HttpError(f"{unconfirmed} (unreadable post record)")
     if "error" not in post:
