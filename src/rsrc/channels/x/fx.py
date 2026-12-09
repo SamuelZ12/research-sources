@@ -287,7 +287,9 @@ def replies(client, post_id, rank="likes", limit=100):
         data, failure = fx_json(client, f"{FX_API}/conversation/{post_id}?{urlencode(params)}", "replies")
         if not data:
             raise failure.error(f"fxtwitter conversation {post_id}", missing=True)
-        if "status" in data and (not isinstance(data["status"], dict) or data["status"].get("id") != post_id):
+        # A later page has `"status": null` when FxTwitter's lookup of the post failed; its replies still count.
+        if "status" in data and not (cursor and data["status"] is None) and (
+                not isinstance(data["status"], dict) or data["status"].get("id") != post_id):
             raise Mismatch(f"FxTwitter returned a different conversation from {post_id}")
         if shown is None and isinstance(data.get("status"), dict):
             shown = data["status"].get("replies")
