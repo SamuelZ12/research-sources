@@ -61,6 +61,7 @@ async ({handle,limit,maxRequests,application,ops}) => {
       const timeline = (result.timeline_v2 || result.timeline)?.timeline;
       if (!Array.isArray(timeline?.instructions)) throw Error("upstream_error");
       let next, recognized = false;
+      let listed = 0;
       for (const instruction of timeline.instructions) {
         if (instruction.type !== "TimelineAddEntries") continue;
         if (!Array.isArray(instruction.entries)) throw Error("upstream_error");
@@ -79,6 +80,7 @@ async ({handle,limit,maxRequests,application,ops}) => {
             const wrapperAuthor = tweet?.core?.user_results?.result;
             const author = wrapperAuthor?.core?.screen_name || wrapperAuthor?.legacy?.screen_name;
             if (author?.toLowerCase() !== handle.toLowerCase()) throw Error("upstream_error");
+            listed++;
             const record = project(repost || tweet);
             if (!record) throw Error("upstream_error");
             tweets.set(record.rest_id,{tweet:record,reposted_by:repost?screen_name:null});
@@ -86,8 +88,10 @@ async ({handle,limit,maxRequests,application,ops}) => {
           }
         }
       }
-      if (!recognized || (!tweets.size && !next && legacy.statuses_count !== 0)) throw Error("upstream_error");
-      if (tweets.size >= limit || !next) return {account,tweets:[...tweets.values()],requests};
+      // X ends a timeline with a page of cursors only, its bottom cursor repeating the last one (seen 2026-12-09).
+      const end = !next || (next === cursor && !listed);
+      if (!recognized || (!tweets.size && end && legacy.statuses_count !== 0)) throw Error("upstream_error");
+      if (tweets.size >= limit || end) return {account,tweets:[...tweets.values()],requests};
       if (next === cursor) throw Error("upstream_error");
       cursor = next;
     }
