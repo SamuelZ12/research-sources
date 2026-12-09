@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from rsrc import cli, proc
+from rsrc import cli, ego, proc
 from rsrc.channels import reddit, reddit_archive
 from rsrc.envelope import ITEM_KEYS
 
@@ -239,10 +239,15 @@ def test_zero_comment_thread_is_a_real_post_only_result(run):
     assert code == 0 and len(out["items"]) == 1 and urls == [POST_API, TREE_API]
 
 
-def test_check_confirms_archive_read_when_ego_is_absent(run):
+@pytest.mark.parametrize("system,requirement", [
+    ("darwin", "Reddit search requires Ego Lite or Google Chrome (rsrc reddit connect)."),
+    ("linux", "Reddit search requires Google Chrome (rsrc reddit connect); Ego Lite is not available on Linux."),
+])
+def test_check_confirms_archive_read_when_ego_is_absent(run, monkeypatch, system, requirement):
+    monkeypatch.setattr(ego, "PLATFORM", system)
     code, out, urls = run(["check", "reddit"], (200, POST), (200, TREE))
     assert code == 0 and urls == [POST_API, TREE_API] and out["meta"]["sources"] == {"reddit": "ok"}
-    assert out["items"][0]["text"] == "Thread reads work through the Arctic Shift archive. Reddit search requires Ego Lite or Google Chrome (rsrc reddit connect)."
+    assert out["items"][0]["text"] == "Thread reads work through the Arctic Shift archive. " + requirement
 
 
 def test_check_live_requires_ego(run):

@@ -20,7 +20,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
-from rsrc import checks, http, proc
+from rsrc import checks, ego, http, proc
 from rsrc import envelope as env
 from rsrc.channels import youtube_original as captions
 from rsrc.channels.reddit import CLEANUP, output_tail, result_line
@@ -51,6 +51,14 @@ MISSING_CODES = frozenset({10204, 10216, 10222})
 STATS = (("views", "playCount"), ("likes", "diggCount"), ("comments", "commentCount"),
          ("shares", "shareCount"), ("saves", "collectCount"))
 SIGN_IN = "sign in to TikTok in Ego Lite, then rerun"
+
+
+def missing_browser():
+    command = ego.download_command()
+    if command:
+        return f"ego-browser not found; install Ego Lite ({command}), keep it running and " + SIGN_IN
+    return f"ego-browser not found. TikTok needs Ego Lite, which is not available on {ego.system()}"
+
 
 # Checked in order: the first fact that holds names the error. A rate limit or block stops TikTok
 # for the session, so those come before anything that would only describe the answer.
@@ -478,7 +486,7 @@ def _load(ctx, request: dict) -> tuple[dict | None, tuple[str, str] | None, dict
         _cleanup(runner, space)
         raise
     except proc.Missing:
-        return None, ("config", "ego-browser not found; install Ego Lite, keep it running and " + SIGN_IN), \
+        return None, ("config", missing_browser()), \
             env.attempt(BACKEND, "config")
     except proc.Timeout:
         _cleanup(runner, space)

@@ -4,7 +4,7 @@ import stat
 import time
 from types import SimpleNamespace
 
-from rsrc import checks, chrome, proc
+from rsrc import checks, chrome, ego, proc
 from rsrc import envelope as env
 from rsrc.channels import appstore, instagram, linkedin, tiktok
 from rsrc.channels import hn as hnc
@@ -236,6 +236,12 @@ REDDIT_PROBE = 'const s = await listTaskSpaces(); console.log("RSRC_REDDIT_OK " 
 REDDIT_PROBE_TIMEOUT = 20  # listing task spaces is local; a hung Ego should not hold check for 2 min
 
 
+def reddit_search_requirement():
+    if ego.download_command():
+        return "Reddit search requires Ego Lite or Google Chrome (rsrc reddit connect)"
+    return f"Reddit search requires Google Chrome (rsrc reddit connect); Ego Lite is not available on {ego.system()}"
+
+
 def probe_reddit(ctx, live: bool, attempts: list) -> tuple[str, dict]:
     """Check local Ego Lite, or verify an archived thread when Ego Lite is missing.
     An explicit live check requires Ego Lite and reads one search result."""
@@ -254,13 +260,13 @@ def probe_reddit(ctx, live: bool, attempts: list) -> tuple[str, dict]:
         if settings:
             return probe_reddit_chrome(ctx, settings, live, attempts)
         if live:
-            raise _Failed("config", "Reddit search requires Ego Lite or Google Chrome (rsrc reddit connect); "
-                                    "ego-browser was not found and Chrome is not configured") from None
+            raise _Failed("config", f"{reddit_search_requirement()}; " + (
+                "ego-browser was not found and " if ego.download_command() else "") + "Chrome is not configured") from None
         read = reddit_archive.read(ctx, {"post": ARCHIVE_REDDIT_POST, "sort": "top", "comments": 1},
                                    ARCHIVE_REDDIT_POST)
         attempts.extend(read["meta"]["attempts"])
         raw = {"ego_browser": "missing", "thread_read": read["backend"] if read["ok"] else None}
-        search_requirement = "Reddit search requires Ego Lite or Google Chrome (rsrc reddit connect)"
+        search_requirement = reddit_search_requirement()
         if read["error"]:
             raise _Failed(read["error"]["code"], f"{read['error']['message']}. {search_requirement}. ", raw)
         return f"Thread reads work through the Arctic Shift archive. {search_requirement}.", raw

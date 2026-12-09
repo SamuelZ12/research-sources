@@ -3,7 +3,7 @@ import subprocess
 import uuid
 from pathlib import Path
 
-from rsrc import chrome
+from rsrc import chrome, ego
 from rsrc.channels.x import connection, search
 from rsrc.channels.x.timeline import account_missing, profile_record
 from rsrc.channels.x.auth import CookieError
@@ -39,12 +39,15 @@ def execute(script):
         proc = subprocess.run(["ego-browser", "nodejs"], input=script, text=True, encoding="utf-8",
                               errors="replace", capture_output=True, timeout=25)
     except FileNotFoundError:
-        raise CookieError("ego-browser is missing. Install Ego Lite with: open https://lite.ego.app") from None
+        command = ego.download_command()
+        raise CookieError(f"ego-browser is missing. Install Ego Lite with: {command}" if command else
+                          f"ego-browser is missing. Ego Lite is not available on {ego.system()}: "
+                          "run rsrc x connect to use Google Chrome") from None
     except subprocess.TimeoutExpired:
         raise BrowserError("timeout", MESSAGES["timeout"]) from None
     if proc.returncode:
-        raise BrowserError("blocked", "Ego Lite is unavailable or browser control stopped. "
-                           "To open it on macOS run: open -a 'ego lite'")
+        raise BrowserError("blocked", "Ego Lite is unavailable or browser control stopped. " + (
+            "To open it on macOS run: open -a 'ego lite'" if ego.PLATFORM == "darwin" else "Start Ego Lite, then rerun."))
     # Split on "\n" only: JSON.stringify leaves U+2028/U+2029/U+0085 unescaped.
     return [line.rstrip("\r") for line in (proc.stdout + "\n" + proc.stderr).split("\n")]
 
