@@ -102,6 +102,10 @@ On 2026-11-25 the three tools ran the same 34 lookups in two sessions about 16 h
 - **Unofficial routes.** `rsrc` reads X, Reddit, YouTube, LinkedIn, Instagram, TikTok and the App Store without their official APIs. X, Reddit, LinkedIn and TikTok restrict automated access in their terms, and X, Reddit or TikTok can limit an account that `rsrc` uses. A route can change or block without notice, and then `rsrc` fails with an error code. You are responsible for following each site's terms.
 - **Early software.** One maintainer. Live sources have been tested on macOS only.
 
+## Recurring research jobs
+
+Does your team run the same X or Reddit research every week, such as customer feedback, competitor launches or hiring signals? If you would pay to have it done for you, DM me on X at [@samuelxzhang](https://x.com/samuelxzhang). Tell me the job and what it is worth to you.
+
 ## Contributing
 
 [`CONTRIBUTING.md`](CONTRIBUTING.md) has the setup and the rules a change must keep.
