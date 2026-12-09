@@ -169,6 +169,7 @@ def run_search(args, ctx) -> dict:
     if page.get("lost_results") and not access_error:
         access_error = page_failure(page, "search")
     if not records:
+        access_error = access_error or access_failure(page)
         # Reddit's results page shows the query in its title and empty-result text, so a block phrase
         # there can be the query itself. A block page has no results tabs; a refusing status is above.
         if page.get("search_page") and not access_error:

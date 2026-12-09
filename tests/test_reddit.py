@@ -154,6 +154,12 @@ def test_empty_search_for_a_block_phrase_is_no_results_with_comments(rsrc):
     assert out["meta"]["attempts"][0]["outcome"] == "no_results"
 
 
+@pytest.mark.parametrize("status, code_", [(403, "blocked"), (429, "rate_limited")])
+def test_empty_search_page_with_a_refusing_status_is_not_no_results(rsrc, status, code_):
+    code, out = rsrc(["search", "zzqx"], FakeEgo(printed(page(search_page=True, status=status))))
+    assert code == 1 and out["error"]["code"] == code_ and out["meta"]["attempts"][0]["outcome"] == code_
+
+
 @pytest.mark.parametrize("fields, code_", [
     ({"page_text": BLOCK_TEXT}, "blocked"),
     ({"title": "Too Many Requests", "page_text": "whoa there, pardner! ..."}, "rate_limited"),
