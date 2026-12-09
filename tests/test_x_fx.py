@@ -375,6 +375,23 @@ def test_deleted_post_is_not_found_when_syndication_sends_its_tombstone():
                       "error": "This post was deleted by the post author."}
 
 
+def test_protected_post_is_not_found_after_one_fxtwitter_request():
+    """FxTwitter answers 401 for a protected account's post (its API spec: "Private or unavailable
+    post"); the answer does not change on a retry."""
+    fx = {"status": None, "thread": None, "author": None, "code": 401}
+    web = FakeWeb([(401, fx)], [(404, b"")])
+    record = read(Client(min_interval=1, transport=web, sleep=lambda s: None), "12345")
+    assert record == {"id": "12345", "code": "not_found", "error": "protected account"}
+    assert len(web.urls) == 2
+
+
+def test_a_stated_reason_outranks_fxtwitters_protected_401():
+    fx = {"status": None, "thread": None, "author": None, "code": 401}
+    web = FakeWeb([(401, fx)], [(200, load("x_syndication_deleted.json"))])
+    record = read(Client(min_interval=1, transport=web, sleep=lambda s: None), "12345")
+    assert record["error"] == "This post was deleted by the post author."
+
+
 def test_unexplained_syndication_tombstone_is_not_missing():
     tombstone = {"__typename": "TweetTombstone", "tombstone": {"text": {"text": "Age-restricted adult content."}}}
     web = FakeWeb([(404, {})], [(200, tombstone)])

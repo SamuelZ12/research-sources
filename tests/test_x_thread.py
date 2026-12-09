@@ -214,6 +214,14 @@ def test_thread_rejects_a_login_page_in_place_of_the_requested_post(run_x):
     assert result["meta"]["rejected"][0]["reason"] == "blocked_page"
 
 
+def test_thread_of_a_protected_post_is_not_found(run_x):
+    protected = {"status": None, "thread": None, "author": None, "code": 401}
+    web = FakeWeb(fx=[(401, protected), (401, protected)], syndication=[(404, b"")])
+    code, result, _ = run_x(["thread", MISSING], web)
+    assert code == 1 and result["error"] == {"code": "not_found", "message": f"{MISSING}: protected account"}
+    assert web.urls == [MISSING_ENDPOINT, MISSING_STATUS, SYNDICATION]
+
+
 def test_thread_404_is_not_found_once_the_post_routes_agree_it_is_missing(run_x):
     """The live answer for a post that never existed: the thread 404 carries no post state, so the
     two routes `x read` uses decide."""
