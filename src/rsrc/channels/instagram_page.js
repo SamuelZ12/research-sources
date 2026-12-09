@@ -29,11 +29,23 @@ let state;
 try {
   const page = task.page("p1");
   const args = { markers: INPUT.block_markers };
-  await page.goto("https://fastdl.app/en", { timeout: 15000 });
+  // The form is usable once the document is parsed; ads and trackers can hold the load event past 15 s.
+  await page.goto("https://fastdl.app/en", { timeout: 15000, waitUntil: "domcontentloaded" });
   state = await page.evaluate(readState, args);
   if (!state.message && !state.blocked && ![401, 403, 429].includes(state.status)) {
     const input = 'input[placeholder="Insert instagram link here"]';
-    await page.waitForSelector(input, { state: "visible", timeout: 10000 });
+    try {
+      await page.waitForSelector(input, { state: "visible", timeout: 10000 });
+    } catch (error) {
+      if (!isTimeout(error)) throw error;
+      // A challenge or error can render after the document is parsed: report it, not a timeout.
+      const late = await page.evaluate(readState, args);
+      if (!late.message && !late.blocked && ![401, 403, 429].includes(late.status)) throw error;
+      state = late;
+    }
+  }
+  if (!state.message && !state.blocked && ![401, 403, 429].includes(state.status)) {
+    const input = 'input[placeholder="Insert instagram link here"]';
     await page.fill(input, INPUT.url);
     if (!(await submitSearch(page))) throw new Error("FastDL search button not found");
     let timedOut = false;
