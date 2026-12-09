@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 
-from rsrc import checks, http, proc
+from rsrc import checks, ego, http, proc
 from rsrc import envelope as env
 from rsrc.channels.reddit import CLEANUP, result_line
 
@@ -141,6 +141,13 @@ def _cleanup(runner, inputs):
         raise http.HttpError("Ego Lite did not finish the Instagram task space.")
 
 
+def missing_browser():
+    command = ego.download_command()
+    if command:
+        return f"ego-browser not found. Install Ego Lite ({command}) and keep it running."
+    return f"ego-browser not found. Instagram reads need Ego Lite, which is not available on {ego.system()}."
+
+
 def _fastdl(ctx, url):
     runner = ctx.runner or proc.run
     inputs = {"url": url, "space": f"rsrc instagram {os.getpid()}-{secrets.token_hex(8)}",
@@ -148,7 +155,7 @@ def _fastdl(ctx, url):
     try:
         result = _ego(runner, SCRIPT, inputs, BROWSER_TIMEOUT)
     except proc.Missing as exc:
-        raise Failure("config", "ego-browser not found. Install Ego Lite and keep it running.") from exc
+        raise Failure("config", missing_browser()) from exc
     except KeyboardInterrupt as exc:
         try:
             _cleanup(runner, inputs)

@@ -21,7 +21,7 @@ from pathlib import Path
 from shutil import which
 from urllib.parse import urlencode, urljoin, urlsplit, quote
 
-from rsrc import checks, chrome, proc
+from rsrc import checks, chrome, ego, proc
 from rsrc.html_markdown import to_markdown
 from rsrc import envelope as env
 from rsrc.channels import reddit_archive, reddit_chrome
@@ -325,8 +325,9 @@ def run_read(args, ctx) -> dict:
     backend = args.backend or live_backend(ctx) or reddit_archive.BACKEND
     if backend == reddit_archive.BACKEND:
         if share:
+            browsers = "Ego Lite or Chrome" if ego.download_command() else "Chrome"
             return env.usage(CHANNEL, "read", "Arctic Shift read needs a /comments/ URL or post ID; "
-                             "share links need Ego Lite or Chrome (rsrc reddit connect)")
+                             f"share links need {browsers} (rsrc reddit connect)")
         if args.sort != "top":
             return env.usage(CHANNEL, "read", "Arctic Shift supports only --sort top (archived score)")
     if share:
@@ -496,6 +497,14 @@ def script(input_: dict) -> str:
     return f"const INPUT = {json.dumps(input_)};\n" + SCRIPT.read_text(encoding="utf-8")
 
 
+def missing_browser() -> str:
+    command = ego.download_command()
+    if command:
+        return (f"ego-browser not found; install Ego Lite ({command}) and keep it running, "
+                "or run rsrc reddit connect to use Google Chrome")
+    return f"ego-browser not found. Ego Lite is not available on {ego.system()}: run rsrc reddit connect to use Google Chrome"
+
+
 def _load(ctx, input_: dict, backend: str = BACKEND) -> tuple[dict | None, tuple[str, str] | None, dict]:
     """(page JSON, None, attempt) or (None, (code, message), attempt)."""
     if backend == CHROME_BACKEND:
@@ -512,8 +521,7 @@ def _load(ctx, input_: dict, backend: str = BACKEND) -> tuple[dict | None, tuple
             _finish_abandoned(ctx, input_["space"])
         raise
     except proc.Missing:
-        return None, ("config", "ego-browser not found; install Ego Lite and keep it running, "
-                               "or run rsrc reddit connect to use Google Chrome"), \
+        return None, ("config", missing_browser()), \
             env.attempt(BACKEND, "config")
     except proc.Timeout:
         if guarded:

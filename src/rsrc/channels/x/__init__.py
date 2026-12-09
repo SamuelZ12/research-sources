@@ -16,7 +16,7 @@ from contextlib import nullcontext
 import time
 from datetime import date
 
-from rsrc import chrome
+from rsrc import chrome, ego
 from rsrc import envelope as env
 from rsrc.channels.x import browser, connection, fx, search, timeline
 from rsrc.channels.x.auth import BACKENDS, FX_BACKEND, CookieError, load_cookies, load_search_order
@@ -171,7 +171,10 @@ def run_search(args, ctx) -> dict:
 def browser_remedy(args):
     hint = "For Google Chrome, run rsrc x connect. "
     if not shutil.which("ego-browser"):
-        return hint + "ego-browser is unavailable. To install Ego Lite on macOS, run: open https://lite.ego.app"
+        command = ego.download_command()
+        if not command:
+            return hint + f"Ego Lite is not available on {ego.system()}."
+        return hint + f"ego-browser is unavailable. To install Ego Lite, run: {command}"
     command = ["rsrc", "x", "search", "--backend", "x-browser"]
     for flag, default in (("since", None), ("until", None), ("window_days", 7),
                           ("per_window", None), ("limit", None), ("max_requests", 25)):

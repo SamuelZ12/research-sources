@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from rsrc import ego
 from rsrc.channels.x import browser, search
 from rsrc.http import Client
 
@@ -65,6 +66,7 @@ def test_missing_executable(monkeypatch):
 
 
 def test_stopped_browser_hides_transcript(monkeypatch):
+    monkeypatch.setattr(ego, "PLATFORM", "darwin")
     monkeypatch.setattr(subprocess, "run", lambda *a, **kw: subprocess.CompletedProcess([], 1, "", "private detail"))
     with pytest.raises(browser.BrowserError, match="open -a") as exc:
         browser.execute("unused")
@@ -87,6 +89,7 @@ def test_remedy_preserves_query_and_flags(run_x, monkeypatch):
 def test_no_browser_repair_command(run_x, monkeypatch):
     from rsrc.channels import x
     monkeypatch.setattr(x.shutil, "which", lambda _: None)
+    monkeypatch.setattr(ego, "PLATFORM", "darwin")
     code, result, _ = run_x(["search", "q"], lambda *_: (503, b""))
     assert code == 1 and "ego-browser is unavailable" in result["error"]["message"]
     assert result["error"]["message"].endswith("open https://lite.ego.app")
