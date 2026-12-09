@@ -31,7 +31,9 @@ def _rows(client, path, **params):
         seconds = headers.get("X-RateLimit-Reset") or headers.get("Retry-After")
         wait = f" (reset in {seconds} s)" if isinstance(seconds, str) and seconds.isdecimal() else ""
         raise http.RateLimited(f"Arctic Shift rate limit (HTTP 429){wait}. Stopped without retrying.")
-    http.raise_refusal(status, body, "Arctic Shift")
+    # Cloudflare, in front of the archive, answers an outage with an HTML 5xx page; a challenge says so.
+    if status < 500 or headers.get("cf-mitigated"):
+        http.raise_refusal(status, body, "Arctic Shift")
     if status != 200:
         raise http.HttpError(f"Arctic Shift returned HTTP {status} for {path}")
     try:
