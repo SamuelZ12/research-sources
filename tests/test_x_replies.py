@@ -51,6 +51,15 @@ def test_replies_are_tied_to_the_root_and_exclude_it(run):
     assert all(r["source"] == "fxtwitter" for r in lines)
 
 
+def test_a_later_page_without_the_post_keeps_its_replies(run):
+    """FxTwitter sends `"status": null` on a reply page when its lookup of the post fails."""
+    later = extra_page("901", "902") | {"status": None, "thread": []}
+    fake = FakeFx([(200, conversation()), (200, later)])
+    code, lines, env = run([ROOT], fake)
+    assert code == 0 and env["error"] is None
+    assert [r["id"] for r in lines][-2:] == ["901", "902"] and len(lines) == 16
+
+
 def test_rejects_another_conversation_even_when_no_replies(run):
     for rows in (conversation()["replies"], []):
         code, lines, env = run(["1886192184808149383"], FakeFx([(200, conversation() | {"replies": rows})]))

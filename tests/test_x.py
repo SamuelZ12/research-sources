@@ -429,12 +429,13 @@ def test_read_rejects_a_post_whose_id_differs_from_the_request(run, arg):
     assert env["meta"]["rejected"] == [{"url": f"https://x.com/bkdgiffug/status/{POST}", "reason": "url_mismatch"}]
 
 
-def test_read_rejects_a_login_wall(run):
+def test_read_keeps_a_post_that_mentions_a_login_wall(run):
+    """FxTwitter sends JSON, so a login page cannot arrive as a post's text; these words are the post."""
     status = load("x_fx_status.json")
-    status["status"]["text"] = "Log in to continue"
+    status["status"]["text"] = "Access denied again. Please log in to continue, says the bank app"
     code, env, _ = run(["read", POST], FakeTransport(fx=[(200, status)]))
-    assert code == 1 and env["error"]["code"] == "blocked"
-    assert env["meta"]["rejected"][0]["reason"] == "blocked_page"
+    assert code == 0 and env["error"] is None and env["meta"]["rejected"] == []
+    assert env["items"][0]["text"] == status["status"]["text"]
 
 
 def test_read_falls_back_to_syndication(run):

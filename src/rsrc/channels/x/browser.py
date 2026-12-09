@@ -5,7 +5,7 @@ from pathlib import Path
 
 from rsrc import chrome
 from rsrc.channels.x import connection, search
-from rsrc.channels.x.timeline import profile_record
+from rsrc.channels.x.timeline import account_missing, profile_record
 from rsrc.channels.x.auth import CookieError
 from rsrc.http import CapReached, HttpError
 
@@ -205,6 +205,8 @@ def timeline(session, handle, limit):
         if data.get("handedOff"):
             session.cleanup_needed = False
             raise BrowserError("blocked", "Complete the X verification in the Ego Lite page handed to you.")
+        if data.get("error") == "not_found":
+            raise account_missing(handle, data.get("reason"))
         if code := data.get("error"):
             raise BrowserError(code, "X returned an unrecognized account timeline" if code == "upstream_error"
                                else session.messages[code])

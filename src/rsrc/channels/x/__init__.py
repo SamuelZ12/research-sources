@@ -16,7 +16,7 @@ from contextlib import nullcontext
 import time
 from datetime import date
 
-from rsrc import checks, chrome
+from rsrc import chrome
 from rsrc import envelope as env
 from rsrc.channels.x import browser, connection, fx, search, timeline
 from rsrc.channels.x.auth import BACKENDS, FX_BACKEND, CookieError, load_cookies, load_search_order
@@ -276,14 +276,11 @@ def run_read(args, ctx) -> dict:
             failures.append((code, f"{arg}: {record['error']}"))
             continue
         attempts.append(env.attempt(record["source"], "ok", requests, env.elapsed_ms(started)))
-        post = {key: record[key] for key in ("id", "url", "text")}
-        _, rejection = checks.screen_read(post, fx.parse_id(arg))
-        if rejection:
-            rejected.append(rejection)
-            if rejection["reason"] == "blocked_page":
-                failures.append(("blocked", f"{arg}: the returned post is a block or login page"))
-            else:
-                failures.append(("url_mismatch", f"{arg}: returned post {record['id']} is not the requested post"))
+        # FxTwitter and syndication answer in JSON, so no block page reaches here: a post's words such
+        # as "access denied" are its own. Only the ID can show the wrong post.
+        if str(record["id"]) != fx.parse_id(arg):
+            rejected.append({"url": record["url"], "reason": "url_mismatch"})
+            failures.append(("url_mismatch", f"{arg}: returned post {record['id']} is not the requested post"))
             continue
         items.append(to_item(record))
         cut = ["text"] if record["text_truncated"] else []
@@ -314,13 +311,6 @@ def run_thread(args, ctx) -> dict:
         requests = client.requests_made + syndication.requests_made
         return env.envelope(CHANNEL, "thread", input, FX_BACKEND, error=env.error(e.code, str(e)),
                             meta={"attempts": [env.attempt(FX_BACKEND, e.code, requests, env.elapsed_ms(started))]})
-    asked = next(record for record in records if record["id"] == post_id)
-    if isinstance(asked["text"], str) and checks.is_block_page(None, asked["text"]):
-        # `x read` rejects the same record, so it must not come back here as a quotable post.
-        return env.envelope(CHANNEL, "thread", input, FX_BACKEND,
-                            error=env.error("blocked", f"{args.post}: the returned post is a block or login page"),
-                            meta={"attempts": [_attempt(FX_BACKEND, "blocked", client, started)],
-                                  "rejected": [{"url": asked["url"], "reason": "blocked_page"}]})
     count = len(records)
     notes = ["1 post returned" if count == 1 else f"{count} posts returned"]
     if (total := fx.numbered_thread_total(records)) and total > count:

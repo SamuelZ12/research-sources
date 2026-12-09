@@ -115,7 +115,7 @@ def _read_env_file(path: Path) -> dict[str, str]:
         raise CookieError(f"{path} is accessible by other users; run: chmod 600 {path}")
     values = {}
     try:
-        text = path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError):
         # The decode error quotes the offending byte, so it is not passed on.
         raise CookieError(f"{path} could not be read as UTF-8 text; recreate it with KEY=VALUE lines") from None

@@ -28,11 +28,14 @@ async ({handle,limit,maxRequests,application,ops}) => {
       if (codes.some(code => [32, 89, 215].includes(code))) throw Error("auth_failed");
       throw Error("blocked");
     }
+    if (name === "UserByScreenName" && doc.data && typeof doc.data === "object" && !Array.isArray(doc.data)
+        && !Object.keys(doc.data).length) throw Error("no_account");
     if (!doc.data?.user?.result) throw Error("upstream_error");
     return doc.data.user.result;
   }
   try {
     const u = await read("UserByScreenName",{screen_name:handle,withSafetyModeUserFields:true});
+    if (u.__typename === "UserUnavailable" && u.reason === "Suspended") throw Error("suspended");
     const screen_name = u.core?.screen_name || u.legacy?.screen_name;
     if (!u.rest_id || screen_name?.toLowerCase() !== handle.toLowerCase()) throw Error("upstream_error");
     const legacy = u.legacy || {};
@@ -91,6 +94,7 @@ async ({handle,limit,maxRequests,application,ops}) => {
     if (tweets.size) return {account, tweets: [...tweets.values()], requests, capped: true};
     return {error: "upstream_error", requests};
   } catch (error) {
+    if (["no_account", "suspended"].includes(error.message)) return {error: "not_found", reason: error.message, requests};
     return {error:["auth_failed","rate_limited","blocked","upstream_error"].includes(error.message)
       ? error.message : error.name === "TimeoutError" ? "timeout" : "blocked", requests};
   }

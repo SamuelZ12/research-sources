@@ -10,7 +10,6 @@ from datetime import datetime, timezone
 from typing import NamedTuple
 from urllib.parse import quote, urlencode
 
-from rsrc import checks
 from rsrc.html_markdown import destination, fence, label, link
 from rsrc.channels.x.record import legacy_media, make_record, media_entry, to_int
 from rsrc.channels.x.search import check_status, expand_links
@@ -34,6 +33,12 @@ ARTICLE_LINK_RE = re.compile(r"(?:x|twitter)\.com/[iI]/article/\d{2,20}(?:[/?#]|
 BARE_ID_RE = re.compile(r"^\d{2,20}$", re.ASCII)
 THREAD_COUNTER = re.compile(r"(?:^|\s)\(([1-9][0-9]{0,3})/([1-9][0-9]{0,3})\):?$")
 TOMBSTONE_LABELS = {"deleted": "post deleted", "suspended": "author suspended", "private": "protected account"}
+# Syndication tombstones that mean not_found, as FxTwitter's tombstone reasons do: post deleted,
+# author suspended or gone, protected account (English: the request sends no language). Others,
+# such as an age-restricted post, do not.
+GONE_NOTICE = re.compile(r"\b(?:deleted|suspended|no longer exists|limits who can view)\b", re.IGNORECASE)
+# FxTwitter's statuses for a post it cannot show: 404 (missing, or a tombstone) and 401 (protected).
+UNAVAILABLE = (401, 404)
 FUTURE_POST = "The post ID encodes a creation date in the future according to the system UTC clock"
 TIMELINE_PAGE_MAX = 100  # FxTwitter's `count` limit for /2/profile/{handle}/statuses
 TIMELINE_MAX = 200  # posts per `x timeline`: about 10 requests
@@ -131,12 +136,28 @@ def read(client, arg, *, syndication_client=None) -> dict:
     data, failure = get_json(syndication_client or client, SYNDICATION.format(id=post_id))
     if data and data.get("id_str"):
         return syndication_record(data)
-    reason = failure.reason if failure else "no post"
+    notice = syndication_tombstone(data)
+    reason = failure.reason if failure else notice or "no post"
     message = f"fxtwitter: {fx_failure.reason}; syndication: {reason}"
-    if fx_failure.status == 404 and (data == {} or (failure and failure.status == 404)):
-        return {"id": post_id, "code": "not_found", "error": TOMBSTONE_LABELS.get(tombstone, message)}
+    gone = notice is not None and GONE_NOTICE.search(notice)
+    if fx_failure.status in UNAVAILABLE and (data == {} or (failure and failure.status == 404) or gone):
+        # FxTwitter's 401 is its answer for a protected account's post; a stated reason comes first.
+        protected = TOMBSTONE_LABELS["private"] if fx_failure.status == 401 else message
+        return {"id": post_id, "code": "not_found",
+                "error": TOMBSTONE_LABELS.get(tombstone) or (notice if gone else protected)}
     code = "network_error" if fx_failure.network or (failure and failure.network) else "upstream_error"
     return {"id": post_id, "error": message, "code": code}
+
+
+def syndication_tombstone(data) -> str | None:
+    """X's sentence on a syndication `TweetTombstone`, such as "This post was deleted by the post
+    author.", without its trailing link text; None for any other answer."""
+    if not isinstance(data, dict) or data.get("__typename") != "TweetTombstone":
+        return None
+    tombstone = data.get("tombstone") if isinstance(data.get("tombstone"), dict) else {}
+    text = tombstone.get("text") if isinstance(tombstone.get("text"), dict) else {}
+    sentence = text.get("text") if isinstance(text.get("text"), str) else ""
+    return sentence.removesuffix("Learn more").strip() or "post unavailable"
 
 
 def thread(client, post_id: str, *, syndication_client=None) -> tuple[list[dict], dict | None]:
@@ -145,8 +166,8 @@ def thread(client, post_id: str, *, syndication_client=None) -> tuple[list[dict]
     data, failure = fx_json(client, f"{FX_API}/thread/{post_id}", "thread", stop_on_missing=True)
     context = f"fxtwitter thread {post_id}"
     if failure:
-        if failure.status == 404:
-            raise _no_thread(client, post_id, f"{context}: HTTP 404", syndication_client)
+        if failure.status in UNAVAILABLE:
+            raise _no_thread(client, post_id, f"{context}: HTTP {failure.status}", syndication_client)
         raise failure.error(context)
     if is_tombstone(data.get("status")):
         raise _no_thread(client, post_id, f"{context}: post unavailable", syndication_client)
@@ -161,9 +182,8 @@ def _no_thread(client, post_id: str, context: str, syndication_client) -> HttpEr
     unconfirmed = f"{context}. FxTwitter could not confirm whether the post is missing"
     try:
         post = read(client, post_id, syndication_client=syndication_client)
-        # The same screen `x read` applies: another post or a login page confirms nothing.
-        rejected = "error" not in post and checks.screen_read(
-            {key: post.get(key) for key in ("id", "url", "text")}, post_id)[1]
+        # The same check `x read` applies: another post confirms nothing.
+        rejected = "error" not in post and str(post["id"]) != post_id
     except (AttributeError, TypeError, ValueError, OverflowError, OSError):
         return HttpError(f"{unconfirmed} (unreadable post record)")
     if "error" not in post:
@@ -265,7 +285,9 @@ def replies(client, post_id, rank="likes", limit=100):
         data, failure = fx_json(client, f"{FX_API}/conversation/{post_id}?{urlencode(params)}", "replies")
         if not data:
             raise failure.error(f"fxtwitter conversation {post_id}", missing=True)
-        if "status" in data and (not isinstance(data["status"], dict) or data["status"].get("id") != post_id):
+        # A later page has `"status": null` when FxTwitter's lookup of the post failed; its replies still count.
+        if "status" in data and not (cursor and data["status"] is None) and (
+                not isinstance(data["status"], dict) or data["status"].get("id") != post_id):
             raise Mismatch(f"FxTwitter returned a different conversation from {post_id}")
         if shown is None and isinstance(data.get("status"), dict):
             shown = data["status"].get("replies")
@@ -385,7 +407,7 @@ def fx_json(client, url, key, *, stop_on_missing=False) -> tuple[dict | None, Fa
         if data and (data.get(key) is not None or (stop_on_missing and is_tombstone(data.get("status")))):
             return data, None
         failure = failure or Failure(f"response has no {key}")
-        if stop_on_missing and failure.status == 404:
+        if stop_on_missing and failure.status in UNAVAILABLE:
             break
     return None, failure
 
