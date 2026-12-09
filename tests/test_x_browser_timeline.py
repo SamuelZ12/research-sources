@@ -137,3 +137,24 @@ def test_timeline_warning_stops_before_fallback(run_x, status, body, error):
     code, doc, _ = run_x(["timeline", HANDLE], lambda *_: next(responses), config)
     assert code == 1 and doc["error"]["code"] == error
     assert [(a["backend"], a["requests"]) for a in doc["meta"]["attempts"]] == [("x-graphql", 2)]
+
+
+MISSING = [({"data": {}}, "X has no account @sama"),  # live UserByScreenName answers, 2026-12-08
+           ({"data": {"user": {"result": {"__typename": "UserUnavailable", "message": "User is suspended",
+                                          "reason": "Suspended"}}}}, "X suspended @sama")]
+
+
+@pytest.mark.parametrize("answer,message", MISSING)
+def test_direct_timeline_of_a_missing_account_is_not_found(run_x, answer, message):
+    config = {"AUTH_TOKEN": "test", "CT0": "test", "RSRC_X_SEARCH": "x-graphql,fxtwitter"}
+    code, doc, _ = run_x(["timeline", HANDLE], lambda *_: (200, json.dumps(answer).encode()), config)
+    assert code == 1 and doc["error"] == {"code": "not_found", "message": message}
+    assert [(a["backend"], a["requests"]) for a in doc["meta"]["attempts"]] == [("x-graphql", 1)]
+
+
+@pytest.mark.parametrize("reason,message", [("no_account", MISSING[0][1]), ("suspended", MISSING[1][1])])
+def test_browser_timeline_of_a_missing_account_is_not_found(run_x, monkeypatch, reason, message):
+    page = json.dumps({"error": "not_found", "reason": reason, "requests": 2})
+    monkeypatch.setattr(browser, "execute", lambda script: ["RSRC_X " + page] if "INPUT" in script else [])
+    code, doc, _ = run_x(["timeline", HANDLE], None, {"RSRC_X_SEARCH": "x-browser"})
+    assert code == 1 and doc["error"] == {"code": "not_found", "message": message}

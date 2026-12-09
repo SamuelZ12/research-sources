@@ -3,11 +3,19 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from rsrc.channels.x import search
-from rsrc.http import HttpError
+from rsrc.http import HttpError, NotFound
 
 
 class TimelineBlocked(HttpError):
     code = "blocked"
+
+
+def account_missing(handle, reason):
+    """The error for X's answer that an account does not exist ("no_account": `{"data": {}}`) or is
+    suspended ("suspended": a `UserUnavailable` result with reason "Suspended")."""
+    if reason == "suspended":
+        return NotFound(f"X suspended @{handle}")
+    return NotFound(f"X has no account @{handle}")
 
 
 def profile_record(user):
@@ -50,6 +58,8 @@ def timeline(client, cookies, handle, limit):
             if doc.get("errors"):
                 search.check_graphql_codes(doc["errors"])
                 raise TimelineBlocked(f"X rejected {name}; stop here")
+            if name == "UserByScreenName" and doc["data"] == {}:
+                raise account_missing(handle, "no_account")
             result = doc["data"]["user"]["result"]
             if not isinstance(result, dict):
                 raise HttpError(f"X returned an unrecognized {name} response")
@@ -58,6 +68,8 @@ def timeline(client, cookies, handle, limit):
             raise HttpError(f"X returned an unrecognized {name} response") from None
 
     user = read("UserByScreenName", {"screen_name": handle, "withSafetyModeUserFields": True})
+    if user.get("__typename") == "UserUnavailable" and user.get("reason") == "Suspended":
+        raise account_missing(handle, "suspended")
     if not user.get("rest_id"):
         raise HttpError("X returned an unavailable account")
     account = profile_record(user)
