@@ -292,3 +292,59 @@ def test_unreadable_refusal_keeps_rate_headers():
     headers = {"Content-Encoding": "gzip", "Content-Length": "7", "Retry-After": "60"}
     client, _, _ = make_client([(429, headers, b"invalid")])
     assert client.request_with_headers("GET", "https://example.org") == (429, {"Retry-After": "60"}, b"")
+
+
+@pytest.mark.parametrize("status", [200, 503])
+def test_an_uncompressed_body_past_the_size_limit_is_not_read_whole(monkeypatch, status):
+    import http.server
+    import threading
+
+    from rsrc import http as rsrc_http
+    from rsrc.http import DecodeError
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(status)
+            self.send_header("Content-Length", "5000")
+            self.end_headers()
+            self.wfile.write(b"x" * 5000)
+
+        def log_message(self, *args):
+            pass
+
+    monkeypatch.setattr(rsrc_http, "MAX_DECODED_BYTES", 1000)
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        client = Client(min_interval=0)
+        url = f"http://127.0.0.1:{server.server_port}/"
+        if status == 200:
+            with pytest.raises(DecodeError):
+                client.request("GET", url)
+        else:
+            assert client.request("GET", url) == (503, b"")
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_a_head_response_with_a_content_length_is_complete():
+    import http.server
+    import threading
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_HEAD(self):
+            self.send_response(200)
+            self.send_header("Content-Length", "5000")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        assert Client(min_interval=0).request("HEAD", f"http://127.0.0.1:{server.server_port}/") == (200, b"")
+    finally:
+        server.shutdown()
+        server.server_close()

@@ -103,20 +103,28 @@ def _decoded_headers(headers):
 
 
 def read_response(response, limit=None):
-    """Read wire bytes, at most `limit` of them, retaining an error status even when the transfer ends early."""
+    """Read wire bytes, at most `limit` of them, retaining an error status even when the transfer ends early.
+    Without a `limit`, a body past MAX_DECODED_BYTES is an error, or empty on an error status."""
     status, headers = response.status, response.headers
+    capped = limit is None
+    if capped:
+        limit = MAX_DECODED_BYTES + 1
     try:
         data = response.read(limit)
-        # A capped read returns a short body at EOF without raising.
-        declared = headers.get("Content-Length", "")
-        if limit is not None and declared.isdigit() and len(data) < min(limit, int(declared)):
-            raise http.client.IncompleteRead(data, int(declared) - len(data))
+        # A capped read returns a short body at EOF without raising; `length` is what the framing still expects.
+        left = getattr(response, "length", None)
+        if isinstance(left, int) and left > 0 and len(data) < limit:
+            raise http.client.IncompleteRead(data, left)
     except http.client.IncompleteRead:
         if status >= 300:
             return status, _decoded_headers(headers), b""
         if headers.get("Content-Encoding", "").strip().lower() in ("gzip", "x-gzip"):
             raise DecodeError("Truncated compressed response") from None
         raise
+    if capped and len(data) > MAX_DECODED_BYTES:
+        if status >= 300:
+            return status, _decoded_headers(headers), b""
+        raise DecodeError("Oversized response")
     return status, headers, data
 
 

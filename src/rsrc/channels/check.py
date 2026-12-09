@@ -111,12 +111,11 @@ def probe_x(ctx, live: bool, attempts: list) -> tuple[str, dict]:
         if config:
             endpoint, managed = config
             raw["x_chrome"]["reachable"] = False
-            if managed:
-                if not connection.active(connection.profile_path(environ)):
-                    raise chrome.ChromeError(chrome.UNREACHABLE)
+            if managed:  # not running is fine: the next search or timeline starts it
+                raw["x_chrome"]["reachable"] = bool(connection.active(connection.profile_path(environ)))
             else:
                 chrome.discover(endpoint)
-            raw["x_chrome"]["reachable"] = True
+                raw["x_chrome"]["reachable"] = True
     except (chrome.ChromeError, auth.CookieError) as e:
         if order[0] == "x-chrome":
             raise _Failed("config", str(e), raw) from None
@@ -132,7 +131,8 @@ def probe_x(ctx, live: bool, attempts: list) -> tuple[str, dict]:
                       "--live-x tests it, and docs/x-session.md sets up search with your own X session")
     if order == ("x-chrome",):
         raw["x_graphql"] = "unchecked"
-        text = searching + "; Chrome endpoint reachable"
+        text = searching + ("; Chrome endpoint reachable" if raw["x_chrome"]["reachable"]
+                            else "; the dedicated Chrome is not running; the next X search or timeline starts it")
         if live:
             raw["live"] = _live_read(ctx, attempts, raw)
             text += "; public post read succeeded; signed-in search unchecked"
