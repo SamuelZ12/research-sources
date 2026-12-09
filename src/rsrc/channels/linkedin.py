@@ -257,7 +257,8 @@ def run(args, ctx):
         error = env.error(exc.code, str(exc))
     if client.requests_made:
         attempts.append(env.attempt(BACKEND, error["code"] if error else "ok", 1, env.elapsed_ms(start)))
-    return env.envelope("linkedin", "read", None, BACKEND if attempts else None, items, error=error,
+    input_ = None if error and error["code"] == "usage" else {"url": args.url}  # as env.usage leaves it
+    return env.envelope("linkedin", "read", input_, BACKEND if attempts else None, items, error=error,
                         meta={"attempts": attempts, "notes": notes})
 
 
@@ -392,5 +393,6 @@ def run_profile(args, ctx):
     if client.requests_made:
         attempts.append(env.attempt(BACKEND, error["code"] if error else "ok", client.requests_made,
                                     env.elapsed_ms(start)))
-    return env.envelope("linkedin", "profile", None, BACKEND if attempts else None, items, error=error,
+    input_ = None if error and error["code"] == "usage" else {"url": args.url}  # as env.usage leaves it
+    return env.envelope("linkedin", "profile", input_, BACKEND if attempts else None, items, error=error,
                         meta={"attempts": attempts, "notes": notes})

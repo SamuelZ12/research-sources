@@ -49,7 +49,7 @@ def test_video_alias(capsys):
 def test_social_post(capsys):
     code, out, calls = read(capsys, URL, (200, POST))
     post = out["items"][0]
-    assert code == 0 and calls == [URL]
+    assert code == 0 and calls == [URL] and out["input"] == {"url": URL}
     assert post["text"].endswith("https://pika.art/blog") and post["author"] == "Pika"
     assert post["published_at"] == "2024-06-05T23:03:12.908Z"
     assert post["raw"]["image"] == {"@type": "ImageObject", "url": "https://media.example.test/post.jpg?width=1200"}
@@ -73,7 +73,7 @@ def test_post_with_non_ascii_slug(capsys):
                                  "https://www.linkedin.com/posts/a%5Cb-activity-7204256477832753153-1shK"])
 def test_reject_before_request(capsys, url):
     code, out, calls = read(capsys, url, (200, POST))
-    assert code == 2 and out["error"]["code"] == "usage" and not calls
+    assert code == 2 and out["error"]["code"] == "usage" and not calls and out["input"] is None
 
 
 @pytest.mark.parametrize("answer,expected", [
@@ -138,6 +138,7 @@ def read_profile(capsys, url, answer):
 def test_profile(capsys):
     code, out, calls = read_profile(capsys, PROFILE_URL, (200, PROFILE))
     assert code == 0 and calls == ["https://www.linkedin.com/in/alex-example-12345"]
+    assert out["input"] == {"url": PROFILE_URL}
     [person] = out["items"]
     assert person["id"] == "alex-example-12345" and person["author"] == "Alex Example"
     assert person["url"] == "https://www.linkedin.com/in/alex-example-12345"
