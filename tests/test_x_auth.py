@@ -18,6 +18,12 @@ def test_reads_both_cookies_from_file(tmp_path):
     assert load_cookies({}, path) == ("tok", "csrf")
 
 
+def test_a_byte_order_mark_does_not_hide_the_first_key(tmp_path):
+    """Windows PowerShell 5.1's `Set-Content -Encoding UTF8` starts the file with a BOM."""
+    path = write_env(tmp_path, "\ufeffAUTH_TOKEN=tok\nCT0=csrf\n")
+    assert load_cookies({}, path) == ("tok", "csrf")
+
+
 def test_environment_overrides_file_per_key(tmp_path):
     path = write_env(tmp_path, "AUTH_TOKEN=filetok\nCT0=filecsrf\n")
     assert load_cookies({"AUTH_TOKEN": "envtok"}, path) == ("envtok", "filecsrf")
