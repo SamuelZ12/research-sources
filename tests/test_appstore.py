@@ -46,7 +46,9 @@ def test_search(capsys):
     assert a["text"] is None
 
 
-@pytest.mark.parametrize("target", ["Signal - Private Messenger", "874139669", "https://apps.apple.com/us/app/id874139669"])
+# A link without a storefront, as App Store badges often give it, opens the reader's own storefront.
+@pytest.mark.parametrize("target", ["Signal - Private Messenger", "874139669", "https://apps.apple.com/us/app/id874139669",
+                                    "https://apps.apple.com/app/signal-private-messenger/id874139669"])
 def test_read(capsys, target):
     code, out = run(capsys, ["read", target, "--limit", "2"], recording("app"), recording("rss"))
     app, first, second = out["items"]

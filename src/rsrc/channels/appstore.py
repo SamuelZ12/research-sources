@@ -12,6 +12,7 @@ BACKEND = "itunes"
 ROOT = "https://itunes.apple.com"
 NATIVE = ROOT + "/WebObjects/MZStore.woa/wa/"
 APP_PATH = re.compile(r"/([a-z]{2})/app/(?:[^/]+/)?id([0-9]+)/?")
+LINK_PATH = re.compile(r"(?:/([a-z]{2}))?/app/(?:[^/]+/)?id([0-9]+)/?")  # a badge link may omit the storefront
 SORT = {"recent": 4, "helpful": 1}
 DISPLAY_KIND = {"software": 11, "mac-software": 30}
 HEADERS = {"X-Apple-Store-Front": ",32"}  # JSON storefront format; cc selects the country
@@ -236,13 +237,13 @@ def run(args, ctx):
     if read and ("://" in q or q.startswith("apps.apple.com/")):
         try:
             url = urlsplit(q if "://" in q else "https://" + q)
-            match = APP_PATH.fullmatch(url.path)
+            match = LINK_PATH.fullmatch(url.path)
         except ValueError:
             match = None
         if not match or (url.scheme, url.netloc) != ("https", "apps.apple.com"):
             return env.usage("appstore", "read", "Expected an apps.apple.com app URL")
         ident = match[2]
-        if args.country is None:
+        if args.country is None and match[1]:
             country = match[1]
     cap = getattr(args, "max_requests", 1)
     if (not q or not re.fullmatch("[a-z]{2}", country) or args.limit < 1 or not 1 <= cap <= 20
