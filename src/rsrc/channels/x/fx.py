@@ -34,6 +34,9 @@ ARTICLE_LINK_RE = re.compile(r"(?:x|twitter)\.com/[iI]/article/\d{2,20}(?:[/?#]|
 BARE_ID_RE = re.compile(r"^\d{2,20}$", re.ASCII)
 THREAD_COUNTER = re.compile(r"(?:^|\s)\(([1-9][0-9]{0,3})/([1-9][0-9]{0,3})\):?$")
 TOMBSTONE_LABELS = {"deleted": "post deleted", "suspended": "author suspended", "private": "protected account"}
+# Syndication tombstones that say the post is gone (English: the request sends no language).
+# Others, such as an age-restricted post, still exist.
+GONE_NOTICE = re.compile(r"\b(?:deleted|suspended|no longer exists)\b", re.IGNORECASE)
 FUTURE_POST = "The post ID encodes a creation date in the future according to the system UTC clock"
 TIMELINE_PAGE_MAX = 100  # FxTwitter's `count` limit for /2/profile/{handle}/statuses
 TIMELINE_MAX = 200  # posts per `x timeline`: about 10 requests
@@ -131,12 +134,26 @@ def read(client, arg, *, syndication_client=None) -> dict:
     data, failure = get_json(syndication_client or client, SYNDICATION.format(id=post_id))
     if data and data.get("id_str"):
         return syndication_record(data)
-    reason = failure.reason if failure else "no post"
+    notice = syndication_tombstone(data)
+    reason = failure.reason if failure else notice or "no post"
     message = f"fxtwitter: {fx_failure.reason}; syndication: {reason}"
-    if fx_failure.status == 404 and (data == {} or (failure and failure.status == 404)):
-        return {"id": post_id, "code": "not_found", "error": TOMBSTONE_LABELS.get(tombstone, message)}
+    gone = notice is not None and GONE_NOTICE.search(notice)
+    if fx_failure.status == 404 and (data == {} or (failure and failure.status == 404) or gone):
+        return {"id": post_id, "code": "not_found",
+                "error": TOMBSTONE_LABELS.get(tombstone) or (notice if gone else message)}
     code = "network_error" if fx_failure.network or (failure and failure.network) else "upstream_error"
     return {"id": post_id, "error": message, "code": code}
+
+
+def syndication_tombstone(data) -> str | None:
+    """X's sentence on a syndication `TweetTombstone`, such as "This post was deleted by the post
+    author.", without its trailing link text; None for any other answer."""
+    if not isinstance(data, dict) or data.get("__typename") != "TweetTombstone":
+        return None
+    tombstone = data.get("tombstone") if isinstance(data.get("tombstone"), dict) else {}
+    text = tombstone.get("text") if isinstance(tombstone.get("text"), dict) else {}
+    sentence = text.get("text") if isinstance(text.get("text"), str) else ""
+    return sentence.removesuffix("Learn more").strip() or "post unavailable"
 
 
 def thread(client, post_id: str, *, syndication_client=None) -> tuple[list[dict], dict | None]:
