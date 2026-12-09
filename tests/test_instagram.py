@@ -9,6 +9,7 @@ from rsrc.channels import instagram as ig
 
 FIX = Path(__file__).parent / "fixtures"
 PHOTO = (FIX / "instagram_post.html").read_bytes()
+MISSING = (FIX / "instagram_missing.html").read_bytes()
 PHOTO_URL = check.INSTAGRAM_POST
 IDENTITY = PHOTO_URL.split("/")[-2]
 
@@ -91,6 +92,7 @@ def test_usage_stops_before_request(cli_read, url):
     ((302, {"Location": "/accounts/login/?next=%2Fp%2Fabc%2F&is_from_rle"}, b""), "rate_limited"),
     ((302, {"Location": "/accounts/login/"}, b""), "auth_failed"),
     ((429, b""), "rate_limited"), ((403, b""), "blocked"), ((404, b""), "not_found"),
+    ((200, MISSING), "not_found"),
     ((200, PHOTO.replace(IDENTITY.encode(), b"Different")), "url_mismatch"),
     ((200, b"<html><title>Just a moment...</title></html>"), "blocked"),
     ((200, b"<html>"), "upstream_error"),

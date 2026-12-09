@@ -96,8 +96,9 @@ def _metadata(ctx, url, identity):
     if status != 200:
         raise http.HttpError(f"Instagram returned HTTP {status}.")
 
+    text = body.decode("utf-8", "replace")
     page = PostPage()
-    page.feed(body.decode("utf-8", "replace"))
+    page.feed(text)
     page.close()
     canonical = target(page.og.get("og:url", ""))
     if checks.is_block_page(page.title, ""):
@@ -105,6 +106,9 @@ def _metadata(ctx, url, identity):
     if not canonical or not canonical["handle"] or "og:title" not in page.og:
         if re.match(r"(?:log in|login|sign in)\b", page.title.strip(), re.I):
             raise http.AuthError("Instagram showed a login page.")
+        # Instagram answers a missing post with HTTP 200 and its error page (seen 2026-12-08).
+        if '"pageID":"httpErrorPage"' in text:
+            raise http.NotFound("Instagram does not have a public post at this address (error page).")
         raise http.HttpError("Instagram returned no readable post metadata.")
 
     permalink = f"https://www.instagram.com{canonical[0].rstrip('/')}/"
