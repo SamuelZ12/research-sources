@@ -102,9 +102,9 @@ On 2026-11-25 the three tools ran the same 34 lookups in two sessions about 16 h
 - **Unofficial routes.** `rsrc` reads X, Reddit, YouTube, LinkedIn, Instagram, TikTok and the App Store without their official APIs. X, Reddit, LinkedIn and TikTok restrict automated access in their terms, and X, Reddit or TikTok can limit an account that `rsrc` uses. A route can change or block without notice, and then `rsrc` fails with an error code. You are responsible for following each site's terms.
 - **Early software.** One maintainer. Live sources have been tested on macOS only.
 
-## Recurring research jobs
+## Running agents in the cloud?
 
-Does your team run the same X or Reddit research every week, such as customer feedback, competitor launches or hiring signals? If you would pay to have it done for you, DM me on X at [@samuelxzhang](https://x.com/samuelxzhang). Tell me the job and what it is worth to you.
+`rsrc` reads X and Reddit through the login on your own machine, so it can't run where your agents run in the cloud, such as Claude Code on the web, Codex cloud or a scheduled job on a server. If you need it there, DM me on X at [@samuelxzhang](https://x.com/samuelxzhang) and tell me what your agent does.
 
 ## Contributing
 
