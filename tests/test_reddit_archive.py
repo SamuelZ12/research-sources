@@ -224,6 +224,14 @@ def test_failed_comment_fetch_keeps_post_but_exits_nonzero(run, upstream, error)
     assert urls == [POST_API, TREE_API] and len(out["items"]) == 1
 
 
+def test_archive_query_timeout_keeps_the_archives_reason(run):
+    """Recorded live Dec 8 2026 for the 24,213-comment thread z1c9z: the tree query timed out."""
+    code, out, _ = run(["reddit", "read", POST_URL], (200, POST),
+                       (422, b'{"data":null,"error":"Timeout. Maybe slow down a bit"}'))
+    assert code == 1 and out["error"]["code"] == "upstream_error" and len(out["items"]) == 1
+    assert "Timeout. Maybe slow down a bit" in out["error"]["message"]
+
+
 def test_zero_comment_thread_is_a_real_post_only_result(run):
     post = json.loads(POST)
     post["data"][0]["num_comments"] = 0
