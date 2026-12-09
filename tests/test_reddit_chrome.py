@@ -7,7 +7,7 @@ same recorded DOM reads that test the Ego route test this one, and the two must 
 import json
 
 import pytest
-from test_reddit import SEARCH, THREAD, FakeEgo, best_thread, printed
+from test_reddit import FIXTURES, SEARCH, THREAD, FakeEgo, best_thread, printed
 
 from rsrc import chrome, cli, proc
 from rsrc.channels import reddit, reddit_chrome
@@ -192,6 +192,14 @@ def test_human_check_is_blocked_not_empty(run):
         out["error"]["code"] == "blocked"
         and "open it in the rsrc Chrome profile" in out["error"]["message"]
     )
+
+
+def test_empty_search_for_a_block_phrase_is_no_results(run):
+    connection.save({}, ADDRESS, False, "reddit-chrome")
+    empty = json.loads((FIXTURES / "reddit_empty_search.json").read_text(encoding="utf-8"))
+    code, out = run(["search", "access denied"], FakeTab({"/search/": (state_of(empty), [], None)}))
+    assert code == 66 and out["ok"] and out["items"] == []
+    assert out["meta"]["attempts"][0]["outcome"] == "no_results"
 
 
 def test_stale_document_times_out_instead_of_reading_it(run, monkeypatch):

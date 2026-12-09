@@ -144,6 +144,16 @@ def test_empty_search_page_is_no_results(rsrc):
     assert out["meta"]["attempts"][0]["outcome"] == "no_results"
 
 
+def test_empty_search_for_a_block_phrase_is_no_results_with_comments(rsrc):
+    """Recorded live Dec 8 2026: Reddit's empty results page names the query in its title and text."""
+    empty = json.loads((FIXTURES / "reddit_empty_search.json").read_text(encoding="utf-8"))
+    fake = FakeEgo(printed(empty))
+    code, out = rsrc(["search", "access denied", "--subreddit", "wheelchairs", "--time", "hour",
+                      "--with-comments", "1"], fake)
+    assert code == 66 and out["ok"] and out["items"] == [] and len(fake.calls) == 1
+    assert out["meta"]["attempts"][0]["outcome"] == "no_results"
+
+
 @pytest.mark.parametrize("fields, code_", [
     ({"page_text": BLOCK_TEXT}, "blocked"),
     ({"title": "Too Many Requests", "page_text": "whoa there, pardner! ..."}, "rate_limited"),
