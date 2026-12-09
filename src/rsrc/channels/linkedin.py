@@ -24,10 +24,11 @@ def target(value):
         u = urlsplit(value)
         path = unquote(u.path).rstrip("/")
         host_ok = re.fullmatch(r"(?:(?:www|[a-z]{2})\.)?linkedin\.com", u.netloc, re.I | re.ASCII)
-        m = re.fullmatch(r"/posts/[\w-]*?(activity|ugcPost|share)-(\d{19})(?:-[\w-]+)?", path, re.ASCII)
-        m = m or re.fullmatch(r"/feed/update/urn:li:(activity|ugcPost|share):(\d{19})", path)
+        # A slug keeps the post's own letters (ş, é, हिंदी), percent-encoded in the address.
+        m = re.fullmatch(r"/posts/[^/\\\s]*?(activity|ugcPost|share)-([0-9]{19})(?:-[\w-]+)?", path, re.ASCII)
+        m = m or re.fullmatch(r"/feed/update/urn:li:(activity|ugcPost|share):([0-9]{19})", path)
         if u.scheme == "https" and host_ok and m:
-            return m[2], "https://www.linkedin.com" + path + "/", m[1]
+            return m[2], "https://www.linkedin.com" + quote(path, safe="/:") + "/", m[1]
     except ValueError:
         pass
     raise Failure("usage", "This command reads posts. Supply a LinkedIn post or feed update URL.")

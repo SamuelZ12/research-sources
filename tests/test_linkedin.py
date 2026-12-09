@@ -56,9 +56,21 @@ def test_social_post(capsys):
     assert out["items"][1]["raw"]["post_id"] == post["id"]
 
 
+def test_post_with_non_ascii_slug(capsys):
+    """LinkedIn keeps letters such as ş and ğ in a post's slug, percent-encoded, in its links and data."""
+    slug = "ergin-akta%C5%9F-bba959152_karakter-de%C4%9Fi%C5%9Fmeze%C4%9Frinin-g%C3%B6lgesi-de-e%C4%9Fri"
+    address = f"https://tr.linkedin.com/posts/{slug}-activity-7204256477832753153-4eeh"
+    page = POST.replace(b"https://www.linkedin.com/posts/pika-labs_pika-blog-activity-7204256477832753153-1shK",
+                        address.encode())
+    code, out, calls = read(capsys, address, (200, page))
+    assert code == 0 and calls == [URL]
+    assert out["items"][0]["url"] == f"https://www.linkedin.com/posts/{slug}-activity-7204256477832753153-4eeh/"
+
+
 @pytest.mark.parametrize("url", ["https://linkedin.com/in/alex", "https://linkedin.com/company/x",
                                  "https://linkedin.com/search/results/all", "https://linkedin.com/feed/",
-                                 "https://linkedin.com/jobs/view/20", URL.replace(".com", ".com.evil.test")])
+                                 "https://linkedin.com/jobs/view/20", URL.replace(".com", ".com.evil.test"),
+                                 "https://www.linkedin.com/posts/a%5Cb-activity-7204256477832753153-1shK"])
 def test_reject_before_request(capsys, url):
     code, out, calls = read(capsys, url, (200, POST))
     assert code == 2 and out["error"]["code"] == "usage" and not calls
