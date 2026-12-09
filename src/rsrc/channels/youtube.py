@@ -67,7 +67,7 @@ RECORD = ("id", "title", "description", "channel", "channel_id", "channel_url", 
 _RATE_LIMIT = ("http error 429", "too many requests", "rate-limit")
 _AGE_CHECK = ("confirm your age",)
 _BLOCK = ("http error 401", "http error 403", "sign in to confirm", "not a bot", "captcha", "authentication required")
-_GONE = ("video unavailable", "private video", "has been removed")
+_GONE = ("video unavailable", "this video is unavailable", "private video", "has been removed")
 # What `raw.transcript.status` says when the caption or audio run fails; any other code is upstream_error.
 _RUN_STATUS = {"rate_limited": "source_blocked", "blocked": "source_blocked", "timeout": "timeout"}
 

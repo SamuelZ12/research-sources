@@ -1211,6 +1211,8 @@ def test_a_caption_file_with_no_spoken_text_is_transcript_empty(rsrc, vtt):
 PRIVATE = ("ERROR: [youtube] C33hJGt-ySg: Private video. Sign in if you've been granted access to this video. Use "
            "--cookies-from-browser or --cookies for the authentication.\n")
 REMOVED = "ERROR: [youtube] C33hJGt-ySg: This video has been removed by the uploader\n"
+# yt-dlp 2026.11.23's whole message for an ID YouTube has no video for (seen 2026-12-08).
+NO_SUCH_VIDEO = "ERROR: [youtube] C33hJGt-ySg: This video is unavailable\n"
 NO_SUBTITLES = "ERROR: Unable to download video subtitles for 'en': HTTP Error 404: Not Found\n"
 STREAM = "https://rr3---sn-abc.googlevideo.com/videoplayback?expire=1794440000&ip=203.0.113.9&sig=SIGNATURE"
 NO_RECORD = {"status": None, "source": None, "language": "en", "track": None, "words": 0, "truncated": False}
@@ -1226,6 +1228,7 @@ NO_RECORD = {"status": None, "source": None, "language": "en", "track": None, "w
     (failed(UNAVAILABLE), "not_found"),
     (failed(PRIVATE), "not_found"),
     (failed(REMOVED), "not_found"),
+    (failed(NO_SUCH_VIDEO), "not_found"),
     (proc.Timeout("yt-dlp timed out after 30 s"), "timeout"),
     (failed("ERROR: [youtube] C33hJGt-ySg: Unable to extract initial data\n", code=1), "upstream_error"),
     (failed("", code=-9), "upstream_error"),
