@@ -59,7 +59,8 @@ def test_connect_settings_and_check_without_launch(run_x, monkeypatch, capsys, m
     assert raw["x_chrome"] == {"configured": True, "reachable": True}
     monkeypatch.setattr(connection, "active", lambda _: None)
     monkeypatch.setattr(chrome, "discover", Mock(side_effect=chrome.ChromeError(chrome.UNREACHABLE)))
-    assert cli.main(["check", "x"], cli.Context(environ={})) != 0
+    # A stopped managed Chrome is fine: the next search or timeline starts it.
+    assert (cli.main(["check", "x"], cli.Context(environ={})) == 0) is managed
     assert not json.loads(capsys.readouterr().out)["items"][0]["raw"]["x_chrome"]["reachable"]
 
 

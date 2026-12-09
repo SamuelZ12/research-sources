@@ -598,6 +598,16 @@ def test_reddit_with_a_stopped_managed_chrome_is_still_ok(rsrc, environ, monkeyp
     assert "next Reddit command starts it" in out["items"][0]["text"]
 
 
+def test_x_with_a_stopped_managed_chrome_is_still_ok(rsrc, environ, monkeypatch):
+    from rsrc.channels.x import connection
+    connection.save(environ, CHROME, True)
+    monkeypatch.setattr(connection, "active", lambda profile: None)
+    code, out = rsrc(["x"], environ=environ)
+    assert code == 0 and out["meta"]["sources"] == {"x": "ok"}
+    assert out["items"][0]["raw"]["x_chrome"] == {"configured": True, "reachable": False}
+    assert "next X search or timeline starts it" in out["items"][0]["text"]
+
+
 def test_reddit_with_an_unreachable_chrome_endpoint_is_config(rsrc, environ, monkeypatch):
     from rsrc import chrome
     from rsrc.channels.x import connection
