@@ -111,6 +111,47 @@ def test_forum_post_type_among_other_cards(capsys):
     assert "1 of 45" in out["meta"]["notes"][0]
 
 
+SCRIPT_PAGE = (FIX / "linkedin_post_script_page.html").read_bytes()
+SHARE_URL = "https://www.linkedin.com/feed/update/urn:li:share:7204256477245489152/"
+
+
+def test_script_built_post_page(capsys):
+    """Measured Dec 2026: about 1 logged-out answer in 13 is a script-built page with no post card."""
+    code, out, calls = read(capsys, URL, (200, SCRIPT_PAGE))
+    assert code == 0 and calls == [URL] and out["ok"]
+    post, first, second = out["items"]
+    assert post["id"] == "7204256477832753153" and post["author"] == "Pika"
+    assert post["text"].endswith("https://pika.art/blog") and post["published_at"] == "2024-06-05T23:03:12.908Z"
+    assert post["engagement"] == {"reactions": 396, "comments": 23}
+    assert first["author"] == "Reader 1" and second["text"] == "Way to go!"
+    assert "2 of 23" in out["meta"]["notes"][0]
+
+
+def test_script_built_page_repeats_its_thread(capsys):
+    thread = re.search(rb'"threadUrn".*?"rootUrn":"[^"]*"', SCRIPT_PAGE)[0]
+    page = SCRIPT_PAGE.replace(b"</body>", b"<script>'" + thread + b"'</script></body>")
+    code, out, _ = read(capsys, URL, (200, page))
+    assert code == 0 and out["items"][0]["id"] == "7204256477832753153"
+
+
+def test_script_built_page_read_by_share_id(capsys):
+    code, out, calls = read(capsys, SHARE_URL, (200, SCRIPT_PAGE))
+    assert code == 0 and calls == [SHARE_URL] and out["items"][0]["id"] == "7204256477245489152"
+
+
+@pytest.mark.parametrize("url,page,expected", [
+    (SHARE_URL, SCRIPT_PAGE.replace(b'"rootUrn":"urn:li:share:7204256477245489152"',
+                                    b'"rootUrn":"urn:li:share:7204256477245489153"'), "url_mismatch"),
+    (URL, SCRIPT_PAGE.replace(b'"threadUrn"', b'"otherUrn"'), "upstream_error"),
+    (URL, SCRIPT_PAGE.replace(b'"activityId":"7204256477832753153"', b'"activityId":"7204256477832753154"'),
+     "upstream_error"),
+    (URL, SCRIPT_PAGE.replace(b'content="d_public_post_jsbeacon"', b'content="d_other_page"'), "upstream_error"),
+])
+def test_script_built_page_unreadable(capsys, url, page, expected):
+    code, out, _ = read(capsys, url, (200, page))
+    assert code == 1 and not out["items"] and out["error"]["code"] == expected
+
+
 def test_unparsed_post_page_is_not_a_block(capsys):
     page = b'<meta name="pageKey" content="d_public_post"><p>layout this reader does not know</p>'
     code, out, _ = read(capsys, URL, (200, page))

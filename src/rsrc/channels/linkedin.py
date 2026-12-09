@@ -11,6 +11,12 @@ from rsrc import envelope as env, http
 BACKEND = "linkedin-public"
 WAIT = "Wait before making another LinkedIn request."
 PREVIEW_AGENT = "facebookexternalhit/1.1"
+# Measured Dec 2026: about 1 logged-out post request in 13 gets a script-built page (page key
+# d_public_post_jsbeacon) with the same post record but no post card. Its rehydration data names the
+# featured thread's activity and the post it carries.
+POST_PAGES = ("d_public_post", "d_public_post_jsbeacon")
+THREAD = re.compile(r'"threadUrn":\{"threadUrnActivityThreadUrn":\{"activityUrn":\{"activityId":"([0-9]{19})"\}\}\},'
+                    r'"rootUrn":"(urn:li:(?:ugcPost|share):[0-9]{19})"')
 
 
 class Failure(http.HttpError):
@@ -75,8 +81,8 @@ class PostPage(HTMLParser):
             self.capture = "title"
         elif tag == "link" and attrs.get("rel") == "canonical":
             self.canonical = string(attrs.get("href"))
-        elif tag == "meta" and attrs.get("name") == "pageKey":
-            self.page_key = attrs.get("content") or ""
+        elif tag == "meta" and attrs.get("name") in ("pageKey", "como-pk"):
+            self.page_key = self.page_key or attrs.get("content") or ""
         elif tag == "meta" and (attrs.get("property") or attrs.get("name")):
             self.meta[attrs.get("property") or attrs.get("name")] = string(attrs.get("content"))
         elif tag == "article" and "main-feed-activity-card" in string(attrs.get("class")).split():
@@ -167,7 +173,7 @@ def refuse(status, headers):
 
 
 def walls(page):
-    wall_title = page.title if page.page_key not in ("d_public_post", "public_profile_v3_desktop") else ""
+    wall_title = page.title if page.page_key not in (*POST_PAGES, "public_profile_v3_desktop") else ""
     marker = (page.page_key + " " + wall_title).lower()
     if any(word in page.page_key.lower() for word in ("authwall", "login", "signup")) or re.match(
             r"(linkedin (?:login|sign in)|sign in|log in)", wall_title.strip(), re.I):
@@ -185,15 +191,20 @@ def parse(status, headers, body, identity):
                                 "The post is missing or not public.")
         raise http.Blocked(f"LinkedIn redirected the post request (HTTP {status}). {WAIT}")
     page = PostPage()
-    page.feed(body.decode("utf-8", "replace"))
+    text = body.decode("utf-8", "replace")
+    page.feed(text)
     page.close()
     walls(page)
     if status in (404, 410):
         raise http.NotFound(f"LinkedIn has no public post at this address (HTTP {status}).")
-    if status != 200 or page.page_key != "d_public_post" or len(page.posts) != 1:
-        if body.lstrip().startswith(b"<") and not page.posts and page.page_key != "d_public_post":
+    if status != 200 or page.page_key not in POST_PAGES or len(page.posts) != 1:
+        if body.lstrip().startswith(b"<") and not page.posts and page.page_key not in POST_PAGES:
             raise http.Blocked(f"LinkedIn returned a page without a readable public post (HTTP {status}). {WAIT}")
         raise http.HttpError(f"LinkedIn returned a post page this reader could not parse (HTTP {status}).")
+    if page.page_key == "d_public_post_jsbeacon":
+        page.cards = [{"data-featured-activity-urn": f"urn:li:activity:{activity}",
+                       "data-activity-urn": f"urn:li:activity:{activity}", "data-attributed-urn": root}
+                      for activity, root in set(THREAD.findall(text))]
     return post_items(page, identity)
 
 
