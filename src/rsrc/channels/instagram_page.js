@@ -29,7 +29,8 @@ let state;
 try {
   const page = task.page("p1");
   const args = { markers: INPUT.block_markers };
-  await page.goto("https://fastdl.app/en", { timeout: 15000 });
+  // The form is usable once the document is parsed; ads and trackers can hold the load event past 15 s.
+  await page.goto("https://fastdl.app/en", { timeout: 15000, waitUntil: "domcontentloaded" });
   state = await page.evaluate(readState, args);
   if (!state.message && !state.blocked && ![401, 403, 429].includes(state.status)) {
     const input = 'input[placeholder="Insert instagram link here"]';
