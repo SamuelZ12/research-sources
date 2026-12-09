@@ -158,3 +158,42 @@ def test_browser_timeline_of_a_missing_account_is_not_found(run_x, monkeypatch, 
     monkeypatch.setattr(browser, "execute", lambda script: ["RSRC_X " + page] if "INPUT" in script else [])
     code, doc, _ = run_x(["timeline", HANDLE], None, {"RSRC_X_SEARCH": "x-browser"})
     assert code == 1 and doc["error"] == {"code": "not_found", "message": message}
+
+
+def test_direct_timeline_ends_on_an_empty_page_that_repeats_its_cursor(run_x):
+    # Live answers for @aaruHQ, 2026-12-09, trimmed: the last UserTweets page holds only cursors, and
+    # its bottom cursor is the one the page before gave.
+    recorded = json.loads((FIXTURES / "x_user_tweets_end.json").read_text(encoding="utf-8"))
+    replies = [recorded["UserByScreenName"], *recorded["UserTweets"]]
+    def transport(*args):
+        return 200, json.dumps({"data": {"user": {"result": replies.pop(0)}}}).encode()
+    code, doc, _ = run_x(["timeline", "aaruHQ"], transport, {"AUTH_TOKEN": "test", "CT0": "test"})
+    assert code == 0 and doc["ok"] and replies == []
+    account, *posts = doc["items"]
+    assert account["author"] == "aaruHQ" and doc["meta"]["attempts"][0]["requests"] == 3
+    assert [p["id"] for p in posts] == ["2118772342079795332", "2105295849748107567",
+                                         "2103151735271231762", "2103151766451999209"]
+    assert posts[0]["raw"]["reposted_by"] == "aaruHQ"
+
+
+def test_direct_timeline_still_rejects_a_repeated_cursor_with_new_posts(run_x):
+    recorded = json.loads((FIXTURES / "x_user_tweets_end.json").read_text(encoding="utf-8"))
+    first = recorded["UserTweets"][0]
+    looped = json.loads(json.dumps(first))
+    entries = looped["timeline"]["timeline"]["instructions"][1]["entries"]
+    entries[1]["content"]["itemContent"]["tweet_results"]["result"]["rest_id"] = "2105295849748107568"
+    replies = [recorded["UserByScreenName"], first, looped]
+    def transport(*args):
+        return 200, json.dumps({"data": {"user": {"result": replies.pop(0)}}}).encode()
+    code, doc, _ = run_x(["timeline", "aaruHQ"], transport, {"AUTH_TOKEN": "test", "CT0": "test"})
+    assert code == 1 and doc["error"]["code"] == "upstream_error"
+
+
+def test_direct_timeline_rejects_a_replayed_page(run_x):
+    recorded = json.loads((FIXTURES / "x_user_tweets_end.json").read_text(encoding="utf-8"))
+    first = recorded["UserTweets"][0]
+    replies = [recorded["UserByScreenName"], first, first]
+    def transport(*args):
+        return 200, json.dumps({"data": {"user": {"result": replies.pop(0)}}}).encode()
+    code, doc, _ = run_x(["timeline", "aaruHQ"], transport, {"AUTH_TOKEN": "test", "CT0": "test"})
+    assert code == 1 and doc["error"]["code"] == "upstream_error"

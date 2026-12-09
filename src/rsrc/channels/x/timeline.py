@@ -92,6 +92,7 @@ def timeline(client, cookies, handle, limit):
         if not batches or any(not isinstance(batch, list) for batch in batches):
             raise HttpError("X returned an unrecognized UserTweets timeline")
         next_cursor = None
+        listed = 0
         for entries in batches:
             for entry in entries:
                 content = entry.get("content") or {}
@@ -108,6 +109,7 @@ def timeline(client, cookies, handle, limit):
                         continue
                     if item.get("promotedMetadata"):
                         continue
+                    listed += 1
                     tweet = search._unwrap((item.get("tweet_results") or {}).get("result"))
                     wrapper = search.to_record(tweet)
                     if not wrapper or wrapper["author"].lower() != handle.lower():
@@ -121,7 +123,8 @@ def timeline(client, cookies, handle, limit):
                     posts[record["id"]] = record
                     if len(posts) == limit:
                         return account, list(posts.values()), False
-        if not next_cursor:
+        # X ends a timeline with a page of cursors only, its bottom cursor repeating the last one (seen 2026-12-09).
+        if not next_cursor or (next_cursor == cursor and not listed):
             if not posts and account["statuses"] != 0:
                 raise HttpError("X returned no readable timeline posts for this account")
             break

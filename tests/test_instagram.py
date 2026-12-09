@@ -10,6 +10,8 @@ from rsrc.channels import instagram as ig
 FIX = Path(__file__).parent / "fixtures"
 PHOTO = (FIX / "instagram_post.html").read_bytes()
 MISSING = (FIX / "instagram_missing.html").read_bytes()
+NO_HANDLE = (FIX / "instagram_post_no_handle.html").read_bytes()
+NO_HANDLE_ID = "DfSXWd8ARv4"
 PHOTO_URL = check.INSTAGRAM_POST
 IDENTITY = PHOTO_URL.split("/")[-2]
 
@@ -181,3 +183,34 @@ def test_failed_batch_publish_preserves_existing_downloads(cli_read, tmp_path, m
 def test_interrupted_browser_propagates_cancellation_even_if_cleanup_fails(cli_read):
     with pytest.raises(KeyboardInterrupt):
         cli_read(browser_error=KeyboardInterrupt(), cleanup_error=True)
+
+
+@pytest.mark.parametrize("named_in", ["twitter:title", "og:description"])
+def test_post_whose_permalink_names_no_account(cli_read, named_in):
+    # Instagram's og:url for this post is /p/<code>/ with no handle; the handle is in twitter:title
+    # and og:description. Either one alone is enough.
+    answer = NO_HANDLE
+    if named_in == "og:description":
+        answer = answer.replace(b'name="twitter:title"', b'name="twitter:other"')
+    else:
+        answer = answer.replace(b"- archetype.concept on", b"on")
+    code, out, calls = cli_read(argv=["instagram", "read", f"https://www.instagram.com/reel/{NO_HANDLE_ID}/"],
+                                answer=(200, answer))
+    assert code == 0 and out["ok"], out
+    assert calls[0] == ("metadata", f"https://www.instagram.com/reel/{NO_HANDLE_ID}/")
+    post, = out["items"]
+    assert post["id"] == NO_HANDLE_ID and post["author"] == "archetype.concept"
+    assert post["url"] == calls[1][1]["url"] == f"https://www.instagram.com/p/{NO_HANDLE_ID}/"
+    assert post["text"].startswith("Lately I\u2019ve been really liking fitted shirts.")
+
+
+@pytest.mark.parametrize(("answer", "expected"), [
+    (NO_HANDLE.replace(b'name="twitter:title"', b'name="twitter:other"').replace(b"- archetype.concept on", b"on"),
+     "upstream_error"),
+    (NO_HANDLE.replace(NO_HANDLE_ID.encode(), b"DfSXWd8ARv5"), "url_mismatch"),
+])
+def test_post_without_handle_or_matching_code_fails(cli_read, answer, expected):
+    url = f"https://www.instagram.com/p/{NO_HANDLE_ID}/"
+    code, out, calls = cli_read(argv=["instagram", "read", url], answer=(200, answer))
+    assert code == 1 and out["error"]["code"] == expected and out["items"] == []
+    assert calls == [("metadata", url)]

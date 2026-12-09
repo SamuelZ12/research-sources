@@ -28,6 +28,14 @@ POST_PATH = re.compile(
     r"/(?:(?P<handle>[\w.]+)/(?=(?:reel|p)/))?"
     r"(?P<kind>reels?|p|tv|video)/(?P<id>[\w-]+)/?", re.ASCII
 )
+# Where a post page names its account when og:url does not (seen 2026-12-09):
+# twitter:title "ARCHETYPE (@archetype.concept) • Instagram video" and
+# og:description "568 likes, 3 comments - archetype.concept on November 3, 2026: ...".
+HANDLE_FIELDS = (
+    ("twitter:title", re.compile(r".*\(@(?P<handle>[\w.]+)\) \u2022 Instagram\b", re.S | re.ASCII)),
+    ("og:description", re.compile(r"(?:[\d.,]+[KMB]? likes?, [\d.,]+[KMB]? comments? - )?"
+                                  r"(?P<handle>[\w.]+) on [A-Z][a-z]+ \d{1,2}, \d{4}:", re.ASCII)),
+)
 
 
 class Failure(http.HttpError):
@@ -64,8 +72,8 @@ class PostPage(HTMLParser):
     def handle_starttag(self, tag, attrs):
         if tag == "meta":
             attrs = dict(attrs)
-            name = attrs.get("property") or ""
-            if name.startswith("og:"):
+            name = attrs.get("property") or attrs.get("name") or ""
+            if name.startswith("og:") or name == "twitter:title":
                 self.og.setdefault(name, attrs.get("content") or "")
         elif tag == "title":
             self.in_title = True
@@ -101,9 +109,10 @@ def _metadata(ctx, url, identity):
     page.feed(text)
     page.close()
     canonical = target(page.og.get("og:url", ""))
+    handle = canonical and (canonical["handle"] or _handle(page.og))
     if checks.is_block_page(page.title, ""):
         raise http.Blocked("Instagram showed a block or login page.")
-    if not canonical or not canonical["handle"] or "og:title" not in page.og:
+    if not handle or "og:title" not in page.og:
         if re.match(r"(?:log in|login|sign in)\b", page.title.strip(), re.I):
             raise http.AuthError("Instagram showed a login page.")
         # Instagram answers a missing post with HTTP 200 and its error page (seen 2026-12-08).
@@ -120,11 +129,19 @@ def _metadata(ctx, url, identity):
     caption = wrapped[1].strip() if wrapped else title
     if not wrapped and title.endswith(" on Instagram"):
         caption = ""
-    return env.item(id=identity, url=permalink, author=canonical["handle"], title=caption or None,
+    return env.item(id=identity, url=permalink, author=handle, title=caption or None,
                     text=caption or None, source="instagram", raw={
                         "thumbnail": page.og.get("og:image") or None,
                         "description": page.og.get("og:description") or None,
                     })
+
+
+def _handle(og):
+    for field, pattern in HANDLE_FIELDS:
+        match = pattern.match(og.get(field, ""))
+        if match:
+            return match["handle"]
+    return None
 
 
 def _ego(runner, script, inputs, timeout):

@@ -1,0 +1,1957 @@
+{
+ "UserByScreenName": {
+  "__typename": "User",
+  "affiliates_highlighted_label": {},
+  "avatar": {
+   "image_url": "https://pbs.twimg.com/profile_images/1954906387345010688/B0zjlpao_normal.jpg"
+  },
+  "business_account": {
+   "affiliates_count": 4
+  },
+  "core": {
+   "created_at": "Sat Jun 08 03:26:56 +0000 2024",
+   "name": "Aaru",
+   "screen_name": "aaruHQ"
+  },
+  "creator_subscriptions_count": 0,
+  "has_hidden_subscriptions_on_profile": false,
+  "highlights_info": {
+   "can_highlight_tweets": true,
+   "highlighted_tweets": "0"
+  },
+  "id": "VXNlcjoxNzk5MjgxODE0NTUwNDk5MzI4",
+  "is_blue_verified": true,
+  "is_profile_translatable": false,
+  "legacy": {
+   "default_profile": true,
+   "default_profile_image": false,
+   "description": "",
+   "entities": {
+    "description": {},
+    "url": {
+     "urls": [
+      {
+       "display_url": "aaru.com",
+       "expanded_url": "http://aaru.com",
+       "indices": [
+        0,
+        23
+       ],
+       "url": "https://t.co/jfxY5NODHi"
+      }
+     ]
+    }
+   },
+   "fast_followers_count": 0,
+   "favourites_count": 163,
+   "followers_count": 3283,
+   "friends_count": 3,
+   "has_custom_timelines": false,
+   "is_translator": false,
+   "listed_count": 23,
+   "media_count": 7,
+   "needs_phone_verification": false,
+   "normal_followers_count": 3283,
+   "possibly_sensitive": false,
+   "profile_banner_url": "https://pbs.twimg.com/profile_banners/1799281814550499328/1754923880",
+   "profile_interstitial_type": "",
+   "statuses_count": 21,
+   "time_zone": "",
+   "translator_type": "none",
+   "url": "https://t.co/jfxY5NODHi",
+   "utc_offset": 0,
+   "withheld_description": "",
+   "withheld_scope": ""
+  },
+  "legacy_extended_profile": {},
+  "location": {
+   "location": "nyc"
+  },
+  "parody_commentary_fan_label": "None",
+  "premium_gifting_eligible": false,
+  "privacy": {
+   "protected": false
+  },
+  "profile_bio": {
+   "description": ""
+  },
+  "profile_image_shape": "Square",
+  "profile_sort_enabled": true,
+  "rest_id": "1799281814550499328",
+  "user_seed_tweet_count": 0,
+  "verification": {
+   "verified": false,
+   "verified_type": "Business"
+  },
+  "verification_info": {
+   "is_identity_verified": false,
+   "reason": {
+    "description": {
+     "entities": [
+      {
+       "from_index": 69,
+       "ref": {
+        "url": "https://help.twitter.com/en/rules-and-policies/profile-labels",
+        "url_type": "ExternalUrl"
+       },
+       "to_index": 79
+      }
+     ],
+     "text": "This account is verified because it's an official organization on X. Learn more"
+    },
+    "verified_since_msec": "1726872913589"
+   }
+  }
+ },
+ "UserTweets": [
+  {
+   "__typename": "User",
+   "timeline": {
+    "timeline": {
+     "instructions": [
+      {
+       "type": "TimelineClearCache"
+      },
+      {
+       "entries": [
+        {
+         "content": {
+          "__typename": "TimelineTimelineItem",
+          "entryType": "TimelineTimelineItem",
+          "itemContent": {
+           "__typename": "TimelineTweet",
+           "itemType": "TimelineTweet",
+           "tweetDisplayType": "Tweet",
+           "tweet_results": {
+            "result": {
+             "__typename": "Tweet",
+             "cashtag_attachments": [],
+             "core": {
+              "user_results": {
+               "result": {
+                "__typename": "User",
+                "affiliates_highlighted_label": {},
+                "avatar": {
+                 "image_url": "https://pbs.twimg.com/profile_images/1954906387345010688/B0zjlpao_normal.jpg"
+                },
+                "core": {
+                 "created_at": "Sat Jun 08 03:26:56 +0000 2024",
+                 "name": "Aaru",
+                 "screen_name": "aaruHQ"
+                },
+                "id": "VXNlcjoxNzk5MjgxODE0NTUwNDk5MzI4",
+                "is_blue_verified": true,
+                "legacy": {
+                 "default_profile": true,
+                 "default_profile_image": false,
+                 "description": "",
+                 "entities": {
+                  "description": {},
+                  "url": {
+                   "urls": [
+                    {
+                     "display_url": "aaru.com",
+                     "expanded_url": "http://aaru.com",
+                     "indices": [
+                      0,
+                      23
+                     ],
+                     "url": "https://t.co/jfxY5NODHi"
+                    }
+                   ]
+                  }
+                 },
+                 "fast_followers_count": 0,
+                 "favourites_count": 163,
+                 "followers_count": 3283,
+                 "friends_count": 3,
+                 "has_custom_timelines": false,
+                 "is_translator": false,
+                 "listed_count": 23,
+                 "media_count": 7,
+                 "needs_phone_verification": false,
+                 "normal_followers_count": 3283,
+                 "possibly_sensitive": false,
+                 "profile_banner_url": "https://pbs.twimg.com/profile_banners/1799281814550499328/1754923880",
+                 "profile_interstitial_type": "",
+                 "statuses_count": 21,
+                 "time_zone": "",
+                 "translator_type": "none",
+                 "url": "https://t.co/jfxY5NODHi",
+                 "utc_offset": 0,
+                 "withheld_description": "",
+                 "withheld_scope": ""
+                },
+                "location": {
+                 "location": "nyc"
+                },
+                "parody_commentary_fan_label": "None",
+                "privacy": {
+                 "protected": false
+                },
+                "profile_bio": {
+                 "description": ""
+                },
+                "profile_image_shape": "Square",
+                "rest_id": "1799281814550499328",
+                "verification": {
+                 "verified": false,
+                 "verified_type": "Business"
+                }
+               }
+              }
+             },
+             "disallowed_reply_controls": [],
+             "edit_control": {
+              "edit_tweet_ids": [
+               "2124243065003188599"
+              ],
+              "editable_until_msecs": "1795297587881",
+              "edits_remaining": "5",
+              "is_edit_eligible": false
+             },
+             "is_translatable": false,
+             "legacy": {
+              "bookmark_count": 0,
+              "conversation_id_str": "2124243065003188599",
+              "created_at": "Sat Nov 21 20:46:27 +0000 2026",
+              "display_text_range": [
+               0,
+               140
+              ],
+              "entities": {
+               "user_mentions": [
+                {
+                 "id_str": "253167239",
+                 "indices": [
+                  3,
+                  16
+                 ],
+                 "name": "Goldman Sachs",
+                 "screen_name": "GoldmanSachs"
+                },
+                {
+                 "id_str": "1799281814550499328",
+                 "indices": [
+                  19,
+                  26
+                 ],
+                 "name": "Aaru",
+                 "screen_name": "aaruHQ"
+                }
+               ]
+              },
+              "favorite_count": 0,
+              "full_text": "RT @GoldmanSachs: .@aaruHQ is a billion-dollar AI startup that transforms human decision-making into scalable data. Co-founders Cam Fink an…",
+              "id_str": "2124243065003188599",
+              "is_quote_status": false,
+              "lang": "en",
+              "quote_count": 0,
+              "reply_count": 0,
+              "retweet_count": 24,
+              "retweeted_status_result": {
+               "result": {
+                "__typename": "Tweet",
+                "cashtag_attachments": [],
+                "content_disclosure": {
+                 "ai_generated_disclosure": {
+                  "can_edit": true,
+                  "has_ai_generated_media": false
+                 }
+                },
+                "core": {
+                 "user_results": {
+                  "result": {
+                   "__typename": "User",
+                   "affiliates_highlighted_label": {},
+                   "avatar": {
+                    "image_url": "https://pbs.twimg.com/profile_images/1818953376744280064/cGpm19p7_normal.jpg"
+                   },
+                   "core": {
+                    "created_at": "Wed Feb 16 17:59:09 +0000 2011",
+                    "name": "Goldman Sachs",
+                    "screen_name": "GoldmanSachs"
+                   },
+                   "id": "VXNlcjoyNTMxNjcyMzk=",
+                   "is_blue_verified": false,
+                   "legacy": {
+                    "default_profile": false,
+                    "default_profile_image": false,
+                    "description": "Official account for Goldman Sachs. The latest insights, analysis, and news from across the firm. https://t.co/3FRVF3sL2a",
+                    "entities": {
+                     "description": {
+                      "urls": [
+                       {
+                        "display_url": "goldmansachs.com",
+                        "expanded_url": "http://goldmansachs.com",
+                        "indices": [
+                         98,
+                         121
+                        ],
+                        "url": "https://t.co/3FRVF3sL2a"
+                       }
+                      ]
+                     }
+                    },
+                    "fast_followers_count": 0,
+                    "favourites_count": 311,
+                    "followers_count": 1163442,
+                    "friends_count": 10,
+                    "has_custom_timelines": true,
+                    "is_translator": false,
+                    "listed_count": 8569,
+                    "media_count": 8894,
+                    "needs_phone_verification": false,
+                    "normal_followers_count": 1163442,
+                    "possibly_sensitive": false,
+                    "profile_banner_url": "https://pbs.twimg.com/profile_banners/253167239/1781531781",
+                    "profile_interstitial_type": "",
+                    "statuses_count": 16751,
+                    "time_zone": "",
+                    "translator_type": "none",
+                    "url": "",
+                    "utc_offset": 0,
+                    "withheld_description": "",
+                    "withheld_scope": ""
+                   },
+                   "location": {
+                    "location": ""
+                   },
+                   "parody_commentary_fan_label": "None",
+                   "privacy": {
+                    "protected": false
+                   },
+                   "profile_bio": {
+                    "description": "Official account for Goldman Sachs. The latest insights, analysis, and news from across the firm. https://t.co/3FRVF3sL2a"
+                   },
+                   "profile_description_language": "en",
+                   "profile_image_shape": "Square",
+                   "rest_id": "253167239",
+                   "verification": {
+                    "verified": false,
+                    "verified_type": "Business"
+                   }
+                  }
+                 }
+                },
+                "disallowed_reply_controls": [],
+                "edit_control": {
+                 "edit_tweet_ids": [
+                  "2118772342079795332"
+                 ],
+                 "editable_until_msecs": "1793993265000",
+                 "edits_remaining": "5",
+                 "is_edit_eligible": true
+                },
+                "is_translatable": false,
+                "legacy": {
+                 "bookmark_count": 35,
+                 "conversation_id_str": "2118772342079795332",
+                 "created_at": "Fri Nov 06 18:27:45 +0000 2026",
+                 "display_text_range": [
+                  0,
+                  272
+                 ],
+                 "entities": {
+                  "media": [
+                   {
+                    "additional_media_info": {
+                     "monetizable": false
+                    },
+                    "display_url": "pic.x.com/vVr0BoOTa4",
+                    "expanded_url": "https://x.com/GoldmanSachs/status/2118772342079795332/video/1",
+                    "ext_media_availability": {
+                     "status": "Available"
+                    },
+                    "id_str": "2118772263235301376",
+                    "indices": [
+                     273,
+                     296
+                    ],
+                    "media_key": "13_2118772263235301376",
+                    "media_results": {
+                     "result": {
+                      "media_key": "13_2118772263235301376"
+                     }
+                    },
+                    "media_url_https": "https://pbs.twimg.com/media/HWdkN3vWoAAGYHR.jpg",
+                    "original_info": {
+                     "focus_rects": [],
+                     "height": 720,
+                     "width": 405
+                    },
+                    "sizes": {
+                     "large": {
+                      "h": 720,
+                      "resize": "fit",
+                      "w": 405
+                     },
+                     "medium": {
+                      "h": 720,
+                      "resize": "fit",
+                      "w": 405
+                     },
+                     "small": {
+                      "h": 680,
+                      "resize": "fit",
+                      "w": 383
+                     },
+                     "thumb": {
+                      "h": 150,
+                      "resize": "crop",
+                      "w": 150
+                     }
+                    },
+                    "type": "video",
+                    "url": "https://t.co/vVr0BoOTa4",
+                    "video_info": {
+                     "aspect_ratio": [
+                      9,
+                      16
+                     ],
+                     "duration_millis": 62078,
+                     "variants": [
+                      {
+                       "content_type": "application/x-mpegURL",
+                       "url": "https://video.twimg.com/amplify_video/2118772263235301376/pl/47gzCUyVlzScd2up.m3u8?tag=16&v=551"
+                      },
+                      {
+                       "bitrate": 632000,
+                       "content_type": "video/mp4",
+                       "url": "https://video.twimg.com/amplify_video/2118772263235301376/vid/avc1/320x568/hBi8W7RLGmKB0HhQ.mp4?tag=16"
+                      },
+                      {
+                       "bitrate": 950000,
+                       "content_type": "video/mp4",
+                       "url": "https://video.twimg.com/amplify_video/2118772263235301376/vid/avc1/480x852/dD06Pi9PFo6WDxzi.mp4?tag=16"
+                      },
+                      {
+                       "bitrate": 2176000,
+                       "content_type": "video/mp4",
+                       "url": "https://video.twimg.com/amplify_video/2118772263235301376/vid/avc1/720x1280/21AZbQfrFsxWcObV.mp4?tag=16"
+                      },
+                      {
+                       "bitrate": 10368000,
+                       "content_type": "video/mp4",
+                       "url": "https://video.twimg.com/amplify_video/2118772263235301376/vid/avc1/1080x1920/pcgd9GcIOc_4Yhd1.mp4?tag=16"
+                      }
+                     ]
+                    }
+                   }
+                  ],
+                  "user_mentions": [
+                   {
+                    "id_str": "1799281814550499328",
+                    "indices": [
+                     1,
+                     8
+                    ],
+                    "name": "Aaru",
+                    "screen_name": "aaruHQ"
+                   }
+                  ]
+                 },
+                 "extended_entities": {
+                  "media": [
+                   {
+                    "additional_media_info": {
+                     "monetizable": false
+                    },
+                    "display_url": "pic.x.com/vVr0BoOTa4",
+                    "expanded_url": "https://x.com/GoldmanSachs/status/2118772342079795332/video/1",
+                    "ext_media_availability": {
+                     "status": "Available"
+                    },
+                    "id_str": "2118772263235301376",
+                    "indices": [
+                     273,
+                     296
+                    ],
+                    "media_key": "13_2118772263235301376",
+                    "media_results": {
+                     "result": {
+                      "media_key": "13_2118772263235301376"
+                     }
+                    },
+                    "media_url_https": "https://pbs.twimg.com/media/HWdkN3vWoAAGYHR.jpg",
+                    "original_info": {
+                     "focus_rects": [],
+                     "height": 720,
+                     "width": 405
+                    },
+                    "sizes": {
+                     "large": {
+                      "h": 720,
+                      "resize": "fit",
+                      "w": 405
+                     },
+                     "medium": {
+                      "h": 720,
+                      "resize": "fit",
+                      "w": 405
+                     },
+                     "small": {
+                      "h": 680,
+                      "resize": "fit",
+                      "w": 383
+                     },
+                     "thumb": {
+                      "h": 150,
+                      "resize": "crop",
+                      "w": 150
+                     }
+                    },
+                    "type": "video",
+                    "url": "https://t.co/vVr0BoOTa4",
+                    "video_info": {
+                     "aspect_ratio": [
+                      9,
+                      16
+                     ],
+                     "duration_millis": 62078,
+                     "variants": [
+                      {
+                       "content_type": "application/x-mpegURL",
+                       "url": "https://video.twimg.com/amplify_video/2118772263235301376/pl/47gzCUyVlzScd2up.m3u8?tag=16&v=551"
+                      },
+                      {
+                       "bitrate": 632000,
+                       "content_type": "video/mp4",
+                       "url": "https://video.twimg.com/amplify_video/2118772263235301376/vid/avc1/320x568/hBi8W7RLGmKB0HhQ.mp4?tag=16"
+                      },
+                      {
+                       "bitrate": 950000,
+                       "content_type": "video/mp4",
+                       "url": "https://video.twimg.com/amplify_video/2118772263235301376/vid/avc1/480x852/dD06Pi9PFo6WDxzi.mp4?tag=16"
+                      },
+                      {
+                       "bitrate": 2176000,
+                       "content_type": "video/mp4",
+                       "url": "https://video.twimg.com/amplify_video/2118772263235301376/vid/avc1/720x1280/21AZbQfrFsxWcObV.mp4?tag=16"
+                      },
+                      {
+                       "bitrate": 10368000,
+                       "content_type": "video/mp4",
+                       "url": "https://video.twimg.com/amplify_video/2118772263235301376/vid/avc1/1080x1920/pcgd9GcIOc_4Yhd1.mp4?tag=16"
+                      }
+                     ]
+                    }
+                   }
+                  ]
+                 },
+                 "favorite_count": 126,
+                 "full_text": ".@aaruHQ is a billion-dollar AI startup that transforms human decision-making into scalable data. Co-founders Cam Fink and Ned Koh joined Talks at GS to discuss how their technology helps organizations anticipate consumer behavior and inform business strategy with greater https://t.co/vVr0BoOTa4",
+                 "id_str": "2118772342079795332",
+                 "is_quote_status": false,
+                 "lang": "en",
+                 "possibly_sensitive": false,
+                 "possibly_sensitive_editable": true,
+                 "quote_count": 3,
+                 "reply_count": 11,
+                 "retweet_count": 24,
+                 "user_id_str": "253167239"
+                },
+                "note_tweet": {
+                 "is_expandable": true,
+                 "note_tweet_results": {
+                  "result": {
+                   "entity_set": {
+                    "hashtags": [],
+                    "smarttags": [],
+                    "symbols": [],
+                    "timestamps": [],
+                    "urls": [
+                     {
+                      "display_url": "click.gs.com/43ih",
+                      "expanded_url": "https://click.gs.com/43ih",
+                      "indices": [
+                       284,
+                       307
+                      ],
+                      "url": "https://t.co/BimJ76a6Jc"
+                     }
+                    ],
+                    "user_mentions": [
+                     {
+                      "id_str": "1799281814550499328",
+                      "indices": [
+                       1,
+                       8
+                      ],
+                      "name": "Aaru",
+                      "screen_name": "aaruHQ"
+                     }
+                    ]
+                   },
+                   "id": "Tm90ZVR3ZWV0OjIxMTg3NzIzNDE5NTgyMTM2MzM=",
+                   "text": ".@aaruHQ is a billion-dollar AI startup that transforms human decision-making into scalable data. Co-founders Cam Fink and Ned Koh joined Talks at GS to discuss how their technology helps organizations anticipate consumer behavior and inform business strategy with greater precision: https://t.co/BimJ76a6Jc"
+                  }
+                 }
+                },
+                "rest_id": "2118772342079795332",
+                "views": {
+                 "count": "18132",
+                 "state": "EnabledWithCount"
+                }
+               }
+              },
+              "user_id_str": "1799281814550499328"
+             },
+             "rest_id": "2124243065003188599",
+             "source": "<a href=\"https://mobile.twitter.com\" rel=\"nofollow\">Twitter Web App</a>",
+             "views": {
+              "count": "24",
+              "state": "EnabledWithCount"
+             }
+            }
+           }
+          }
+         },
+         "entryId": "tweet-2124243065003188599",
+         "sortIndex": "2130540344540921856"
+        },
+        {
+         "content": {
+          "__typename": "TimelineTimelineItem",
+          "entryType": "TimelineTimelineItem",
+          "itemContent": {
+           "__typename": "TimelineTweet",
+           "itemType": "TimelineTweet",
+           "tweetDisplayType": "Tweet",
+           "tweet_results": {
+            "result": {
+             "__typename": "Tweet",
+             "cashtag_attachments": [],
+             "core": {
+              "user_results": {
+               "result": {
+                "__typename": "User",
+                "affiliates_highlighted_label": {},
+                "avatar": {
+                 "image_url": "https://pbs.twimg.com/profile_images/1954906387345010688/B0zjlpao_normal.jpg"
+                },
+                "core": {
+                 "created_at": "Sat Jun 08 03:26:56 +0000 2024",
+                 "name": "Aaru",
+                 "screen_name": "aaruHQ"
+                },
+                "id": "VXNlcjoxNzk5MjgxODE0NTUwNDk5MzI4",
+                "is_blue_verified": true,
+                "legacy": {
+                 "default_profile": true,
+                 "default_profile_image": false,
+                 "description": "",
+                 "entities": {
+                  "description": {},
+                  "url": {
+                   "urls": [
+                    {
+                     "display_url": "aaru.com",
+                     "expanded_url": "http://aaru.com",
+                     "indices": [
+                      0,
+                      23
+                     ],
+                     "url": "https://t.co/jfxY5NODHi"
+                    }
+                   ]
+                  }
+                 },
+                 "fast_followers_count": 0,
+                 "favourites_count": 163,
+                 "followers_count": 3283,
+                 "friends_count": 3,
+                 "has_custom_timelines": false,
+                 "is_translator": false,
+                 "listed_count": 23,
+                 "media_count": 7,
+                 "needs_phone_verification": false,
+                 "normal_followers_count": 3283,
+                 "possibly_sensitive": false,
+                 "profile_banner_url": "https://pbs.twimg.com/profile_banners/1799281814550499328/1754923880",
+                 "profile_interstitial_type": "",
+                 "statuses_count": 21,
+                 "time_zone": "",
+                 "translator_type": "none",
+                 "url": "https://t.co/jfxY5NODHi",
+                 "utc_offset": 0,
+                 "withheld_description": "",
+                 "withheld_scope": ""
+                },
+                "location": {
+                 "location": "nyc"
+                },
+                "parody_commentary_fan_label": "None",
+                "privacy": {
+                 "protected": false
+                },
+                "profile_bio": {
+                 "description": ""
+                },
+                "profile_image_shape": "Square",
+                "rest_id": "1799281814550499328",
+                "verification": {
+                 "verified": false,
+                 "verified_type": "Business"
+                }
+               }
+              }
+             },
+             "disallowed_reply_controls": [],
+             "edit_control": {
+              "edit_tweet_ids": [
+               "2105295849748107567"
+              ],
+              "editable_until_msecs": "1790780219000",
+              "edits_remaining": "5",
+              "is_edit_eligible": true
+             },
+             "is_translatable": false,
+             "legacy": {
+              "bookmark_count": 4,
+              "conversation_id_str": "2105295849748107567",
+              "created_at": "Wed Sep 30 13:56:59 +0000 2026",
+              "display_text_range": [
+               0,
+               163
+              ],
+              "entities": {
+               "media": [
+                {
+                 "allow_download_status": {
+                  "allow_download": true
+                 },
+                 "display_url": "pic.x.com/Uhb771JPO7",
+                 "expanded_url": "https://x.com/aaruHQ/status/2105295849748107567/photo/1",
+                 "ext_media_availability": {
+                  "status": "Available"
+                 },
+                 "id_str": "2105295426748375040",
+                 "indices": [
+                  164,
+                  187
+                 ],
+                 "media_key": "16_2105295426748375040",
+                 "media_results": {
+                  "result": {
+                   "media_key": "16_2105295426748375040"
+                  }
+                 },
+                 "media_url_https": "https://pbs.twimg.com/tweet_video_thumb/HTeDCUqXYAAaGzf.jpg",
+                 "original_info": {
+                  "focus_rects": [],
+                  "height": 900,
+                  "width": 1600
+                 },
+                 "sizes": {
+                  "large": {
+                   "h": 900,
+                   "resize": "fit",
+                   "w": 1600
+                  },
+                  "medium": {
+                   "h": 675,
+                   "resize": "fit",
+                   "w": 1200
+                  },
+                  "small": {
+                   "h": 383,
+                   "resize": "fit",
+                   "w": 680
+                  },
+                  "thumb": {
+                   "h": 150,
+                   "resize": "crop",
+                   "w": 150
+                  }
+                 },
+                 "type": "animated_gif",
+                 "url": "https://t.co/Uhb771JPO7",
+                 "video_info": {
+                  "aspect_ratio": [
+                   16,
+                   9
+                  ],
+                  "variants": [
+                   {
+                    "bitrate": 0,
+                    "content_type": "video/mp4",
+                    "url": "https://video.twimg.com/tweet_video/HTeDCUqXYAAaGzf.mp4"
+                   }
+                  ]
+                 }
+                }
+               ],
+               "user_mentions": [
+                {
+                 "id_str": "70001932",
+                 "indices": [
+                  35,
+                  42
+                 ],
+                 "name": "EY",
+                 "screen_name": "EYnews"
+                }
+               ]
+              },
+              "extended_entities": {
+               "media": [
+                {
+                 "allow_download_status": {
+                  "allow_download": true
+                 },
+                 "display_url": "pic.x.com/Uhb771JPO7",
+                 "expanded_url": "https://x.com/aaruHQ/status/2105295849748107567/photo/1",
+                 "ext_media_availability": {
+                  "status": "Available"
+                 },
+                 "id_str": "2105295426748375040",
+                 "indices": [
+                  164,
+                  187
+                 ],
+                 "media_key": "16_2105295426748375040",
+                 "media_results": {
+                  "result": {
+                   "media_key": "16_2105295426748375040"
+                  }
+                 },
+                 "media_url_https": "https://pbs.twimg.com/tweet_video_thumb/HTeDCUqXYAAaGzf.jpg",
+                 "original_info": {
+                  "focus_rects": [],
+                  "height": 900,
+                  "width": 1600
+                 },
+                 "sizes": {
+                  "large": {
+                   "h": 900,
+                   "resize": "fit",
+                   "w": 1600
+                  },
+                  "medium": {
+                   "h": 675,
+                   "resize": "fit",
+                   "w": 1200
+                  },
+                  "small": {
+                   "h": 383,
+                   "resize": "fit",
+                   "w": 680
+                  },
+                  "thumb": {
+                   "h": 150,
+                   "resize": "crop",
+                   "w": 150
+                  }
+                 },
+                 "type": "animated_gif",
+                 "url": "https://t.co/Uhb771JPO7",
+                 "video_info": {
+                  "aspect_ratio": [
+                   16,
+                   9
+                  ],
+                  "variants": [
+                   {
+                    "bitrate": 0,
+                    "content_type": "video/mp4",
+                    "url": "https://video.twimg.com/tweet_video/HTeDCUqXYAAaGzf.mp4"
+                   }
+                  ]
+                 }
+                }
+               ]
+              },
+              "favorite_count": 40,
+              "full_text": "We’re announcing our alliance with @EYnews, strengthening our conviction that the businesses who win will be those that best understand outcomes before they occur. https://t.co/Uhb771JPO7",
+              "id_str": "2105295849748107567",
+              "is_quote_status": false,
+              "lang": "en",
+              "possibly_sensitive": false,
+              "possibly_sensitive_editable": true,
+              "quote_count": 0,
+              "reply_count": 2,
+              "retweet_count": 13,
+              "user_id_str": "1799281814550499328"
+             },
+             "rest_id": "2105295849748107567",
+             "views": {
+              "count": "3310",
+              "state": "EnabledWithCount"
+             }
+            }
+           }
+          }
+         },
+         "entryId": "tweet-2105295849748107567",
+         "sortIndex": "2130540344540921855"
+        },
+        {
+         "content": {
+          "__typename": "TimelineTimelineModule",
+          "displayType": "VerticalConversation",
+          "entryType": "TimelineTimelineModule",
+          "items": [
+           {
+            "dispensable": true,
+            "entryId": "profile-conversation-2130540344540921858-tweet-2103151735271231762",
+            "item": {
+             "itemContent": {
+              "__typename": "TimelineTweet",
+              "itemType": "TimelineTweet",
+              "tweetDisplayType": "Tweet",
+              "tweet_results": {
+               "result": {
+                "__typename": "Tweet",
+                "cashtag_attachments": [],
+                "core": {
+                 "user_results": {
+                  "result": {
+                   "__typename": "User",
+                   "affiliates_highlighted_label": {},
+                   "avatar": {
+                    "image_url": "https://pbs.twimg.com/profile_images/1954906387345010688/B0zjlpao_normal.jpg"
+                   },
+                   "core": {
+                    "created_at": "Sat Jun 08 03:26:56 +0000 2024",
+                    "name": "Aaru",
+                    "screen_name": "aaruHQ"
+                   },
+                   "id": "VXNlcjoxNzk5MjgxODE0NTUwNDk5MzI4",
+                   "is_blue_verified": true,
+                   "legacy": {
+                    "default_profile": true,
+                    "default_profile_image": false,
+                    "description": "",
+                    "entities": {
+                     "description": {},
+                     "url": {
+                      "urls": [
+                       {
+                        "display_url": "aaru.com",
+                        "expanded_url": "http://aaru.com",
+                        "indices": [
+                         0,
+                         23
+                        ],
+                        "url": "https://t.co/jfxY5NODHi"
+                       }
+                      ]
+                     }
+                    },
+                    "fast_followers_count": 0,
+                    "favourites_count": 163,
+                    "followers_count": 3283,
+                    "friends_count": 3,
+                    "has_custom_timelines": false,
+                    "is_translator": false,
+                    "listed_count": 23,
+                    "media_count": 7,
+                    "needs_phone_verification": false,
+                    "normal_followers_count": 3283,
+                    "possibly_sensitive": false,
+                    "profile_banner_url": "https://pbs.twimg.com/profile_banners/1799281814550499328/1754923880",
+                    "profile_interstitial_type": "",
+                    "statuses_count": 21,
+                    "time_zone": "",
+                    "translator_type": "none",
+                    "url": "https://t.co/jfxY5NODHi",
+                    "utc_offset": 0,
+                    "withheld_description": "",
+                    "withheld_scope": ""
+                   },
+                   "location": {
+                    "location": "nyc"
+                   },
+                   "parody_commentary_fan_label": "None",
+                   "privacy": {
+                    "protected": false
+                   },
+                   "profile_bio": {
+                    "description": ""
+                   },
+                   "profile_image_shape": "Square",
+                   "rest_id": "1799281814550499328",
+                   "verification": {
+                    "verified": false,
+                    "verified_type": "Business"
+                   }
+                  }
+                 }
+                },
+                "disallowed_reply_controls": [],
+                "edit_control": {
+                 "edit_tweet_ids": [
+                  "2103151735271231762"
+                 ],
+                 "editable_until_msecs": "1790269023000",
+                 "edits_remaining": "5",
+                 "is_edit_eligible": false
+                },
+                "is_translatable": false,
+                "legacy": {
+                 "bookmark_count": 111,
+                 "conversation_id_str": "2103151735271231762",
+                 "created_at": "Thu Sep 24 15:57:03 +0000 2026",
+                 "display_text_range": [
+                  0,
+                  274
+                 ],
+                 "entities": {
+                  "media": [
+                   {
+                    "allow_download_status": {
+                     "allow_download": true
+                    },
+                    "display_url": "pic.x.com/frFhmGfDGf",
+                    "expanded_url": "https://x.com/aaruHQ/status/2103151735271231762/photo/1",
+                    "ext_media_availability": {
+                     "status": "Available"
+                    },
+                    "id_str": "2103148397200908288",
+                    "indices": [
+                     275,
+                     298
+                    ],
+                    "media_key": "16_2103148397200908288",
+                    "media_results": {
+                     "result": {
+                      "media_key": "16_2103148397200908288"
+                     }
+                    },
+                    "media_url_https": "https://pbs.twimg.com/tweet_video_thumb/HS_iUwUXoAAj2VU.jpg",
+                    "original_info": {
+                     "focus_rects": [],
+                     "height": 720,
+                     "width": 1280
+                    },
+                    "sizes": {
+                     "large": {
+                      "h": 720,
+                      "resize": "fit",
+                      "w": 1280
+                     },
+                     "medium": {
+                      "h": 675,
+                      "resize": "fit",
+                      "w": 1200
+                     },
+                     "small": {
+                      "h": 383,
+                      "resize": "fit",
+                      "w": 680
+                     },
+                     "thumb": {
+                      "h": 150,
+                      "resize": "crop",
+                      "w": 150
+                     }
+                    },
+                    "type": "animated_gif",
+                    "url": "https://t.co/frFhmGfDGf",
+                    "video_info": {
+                     "aspect_ratio": [
+                      16,
+                      9
+                     ],
+                     "variants": [
+                      {
+                       "bitrate": 0,
+                       "content_type": "video/mp4",
+                       "url": "https://video.twimg.com/tweet_video/HS_iUwUXoAAj2VU.mp4"
+                      }
+                     ]
+                    }
+                   }
+                  ]
+                 },
+                 "extended_entities": {
+                  "media": [
+                   {
+                    "allow_download_status": {
+                     "allow_download": true
+                    },
+                    "display_url": "pic.x.com/frFhmGfDGf",
+                    "expanded_url": "https://x.com/aaruHQ/status/2103151735271231762/photo/1",
+                    "ext_media_availability": {
+                     "status": "Available"
+                    },
+                    "id_str": "2103148397200908288",
+                    "indices": [
+                     275,
+                     298
+                    ],
+                    "media_key": "16_2103148397200908288",
+                    "media_results": {
+                     "result": {
+                      "media_key": "16_2103148397200908288"
+                     }
+                    },
+                    "media_url_https": "https://pbs.twimg.com/tweet_video_thumb/HS_iUwUXoAAj2VU.jpg",
+                    "original_info": {
+                     "focus_rects": [],
+                     "height": 720,
+                     "width": 1280
+                    },
+                    "sizes": {
+                     "large": {
+                      "h": 720,
+                      "resize": "fit",
+                      "w": 1280
+                     },
+                     "medium": {
+                      "h": 675,
+                      "resize": "fit",
+                      "w": 1200
+                     },
+                     "small": {
+                      "h": 383,
+                      "resize": "fit",
+                      "w": 680
+                     },
+                     "thumb": {
+                      "h": 150,
+                      "resize": "crop",
+                      "w": 150
+                     }
+                    },
+                    "type": "animated_gif",
+                    "url": "https://t.co/frFhmGfDGf",
+                    "video_info": {
+                     "aspect_ratio": [
+                      16,
+                      9
+                     ],
+                     "variants": [
+                      {
+                       "bitrate": 0,
+                       "content_type": "video/mp4",
+                       "url": "https://video.twimg.com/tweet_video/HS_iUwUXoAAj2VU.mp4"
+                      }
+                     ]
+                    }
+                   }
+                  ]
+                 },
+                 "favorite_count": 185,
+                 "full_text": "Simulation has the potential to be transformative, but only if it's accurate. Today, we're sharing results of a comprehensive evaluation across 2,993 questions, with an industry-leading mean TVD of 7.62% and an MAE of 3.53%.\n\nMore below, including the full post on our site. https://t.co/frFhmGfDGf",
+                 "id_str": "2103151735271231762",
+                 "is_quote_status": false,
+                 "lang": "en",
+                 "possibly_sensitive": false,
+                 "possibly_sensitive_editable": true,
+                 "quote_count": 12,
+                 "reply_count": 11,
+                 "retweet_count": 39,
+                 "user_id_str": "1799281814550499328"
+                },
+                "rest_id": "2103151735271231762",
+                "views": {
+                 "count": "66846",
+                 "state": "EnabledWithCount"
+                }
+               }
+              }
+             }
+            }
+           },
+           {
+            "dispensable": false,
+            "entryId": "profile-conversation-2130540344540921858-tweet-2103151766451999209",
+            "item": {
+             "itemContent": {
+              "__typename": "TimelineTweet",
+              "itemType": "TimelineTweet",
+              "tweetDisplayType": "Tweet",
+              "tweet_results": {
+               "result": {
+                "__typename": "Tweet",
+                "card": {
+                 "legacy": {
+                  "binding_values": [
+                   {
+                    "key": "photo_image_full_size_large",
+                    "value": {
+                     "image_value": {
+                      "alt": "Population simulation at the replication floor, over people crossing a blue plaza seen from above",
+                      "height": 419,
+                      "url": "https://pbs.twimg.com/card_img/2128561703633752064/kUkRIxcT?format=jpg&name=800x419",
+                      "width": 800
+                     },
+                     "type": "IMAGE"
+                    }
+                   },
+                   {
+                    "key": "thumbnail_image",
+                    "value": {
+                     "image_value": {
+                      "alt": "Population simulation at the replication floor, over people crossing a blue plaza seen from above",
+                      "height": 150,
+                      "url": "https://pbs.twimg.com/card_img/2128561703633752064/kUkRIxcT?format=jpg&name=280x150",
+                      "width": 267
+                     },
+                     "type": "IMAGE"
+                    }
+                   },
+                   {
+                    "key": "description",
+                    "value": {
+                     "string_value": "Across 2,993 questions and 13,727 answer shares, Aaru’s simulations achieved a sample-adjusted mean absolute error of 2.78 percentage points. Mean observed total variation distance was 7.62 points,...",
+                     "type": "STRING"
+                    }
+                   },
+                   {
+                    "key": "domain",
+                    "value": {
+                     "string_value": "aaru.com",
+                     "type": "STRING"
+                    }
+                   },
+                   {
+                    "key": "thumbnail_image_large",
+                    "value": {
+                     "image_value": {
+                      "alt": "Population simulation at the replication floor, over people crossing a blue plaza seen from above",
+                      "height": 320,
+                      "url": "https://pbs.twimg.com/card_img/2128561703633752064/kUkRIxcT?format=jpg&name=800x320_1",
+                      "width": 569
+                     },
+                     "type": "IMAGE"
+                    }
+                   },
+                   {
+                    "key": "summary_photo_image_small",
+                    "value": {
+                     "image_value": {
+                      "alt": "Population simulation at the replication floor, over people crossing a blue plaza seen from above",
+                      "height": 202,
+                      "url": "https://pbs.twimg.com/card_img/2128561703633752064/kUkRIxcT?format=jpg&name=386x202",
+                      "width": 386
+                     },
+                     "type": "IMAGE"
+                    }
+                   },
+                   {
+                    "key": "thumbnail_image_original",
+                    "value": {
+                     "image_value": {
+                      "alt": "Population simulation at the replication floor, over people crossing a blue plaza seen from above",
+                      "height": 675,
+                      "url": "https://pbs.twimg.com/card_img/2128561703633752064/kUkRIxcT?format=jpg&name=orig",
+                      "width": 1200
+                     },
+                     "type": "IMAGE"
+                    }
+                   },
+                   {
+                    "key": "site",
+                    "value": {
+                     "scribe_key": "publisher_id",
+                     "type": "USER",
+                     "user_value": {
+                      "id_str": "1799281814550499328",
+                      "path": []
+                     }
+                    }
+                   },
+                   {
+                    "key": "photo_image_full_size_small",
+                    "value": {
+                     "image_value": {
+                      "alt": "Population simulation at the replication floor, over people crossing a blue plaza seen from above",
+                      "height": 202,
+                      "url": "https://pbs.twimg.com/card_img/2128561703633752064/kUkRIxcT?format=jpg&name=386x202",
+                      "width": 386
+                     },
+                     "type": "IMAGE"
+                    }
+                   },
+                   {
+                    "key": "summary_photo_image_large",
+                    "value": {
+                     "image_value": {
+                      "alt": "Population simulation at the replication floor, over people crossing a blue plaza seen from above",
+                      "height": 419,
+                      "url": "https://pbs.twimg.com/card_img/2128561703633752064/kUkRIxcT?format=jpg&name=800x419",
+                      "width": 800
+                     },
+                     "type": "IMAGE"
+                    }
+                   },
+                   {
+                    "key": "thumbnail_image_small",
+                    "value": {
+                     "image_value": {
+                      "alt": "Population simulation at the replication floor, over people crossing a blue plaza seen from above",
+                      "height": 81,
+                      "url": "https://pbs.twimg.com/card_img/2128561703633752064/kUkRIxcT?format=jpg&name=144x144",
+                      "width": 144
+                     },
+                     "type": "IMAGE"
+                    }
+                   },
+                   {
+                    "key": "creator",
+                    "value": {
+                     "type": "USER",
+                     "user_value": {
+                      "id_str": "1799281814550499328",
+                      "path": []
+                     }
+                    }
+                   },
+                   {
+                    "key": "thumbnail_image_x_large",
+                    "value": {
+                     "image_value": {
+                      "alt": "Population simulation at the replication floor, over people crossing a blue plaza seen from above",
+                      "height": 675,
+                      "url": "https://pbs.twimg.com/card_img/2128561703633752064/kUkRIxcT?format=png&name=2048x2048_2_exp",
+                      "width": 1200
+                     },
+                     "type": "IMAGE"
+                    }
+                   },
+                   {
+                    "key": "photo_image_full_size_original",
+                    "value": {
+                     "image_value": {
+                      "alt": "Population simulation at the replication floor, over people crossing a blue plaza seen from above",
+                      "height": 675,
+                      "url": "https://pbs.twimg.com/card_img/2128561703633752064/kUkRIxcT?format=jpg&name=orig",
+                      "width": 1200
+                     },
+                     "type": "IMAGE"
+                    }
+                   },
+                   {
+                    "key": "photo_image_full_size_alt_text",
+                    "value": {
+                     "string_value": "Population simulation at the replication floor, over people crossing a blue plaza seen from above",
+                     "type": "STRING"
+                    }
+                   },
+                   {
+                    "key": "vanity_url",
+                    "value": {
+                     "scribe_key": "vanity_url",
+                     "string_value": "aaru.com",
+                     "type": "STRING"
+                    }
+                   },
+                   {
+                    "key": "photo_image_full_size",
+                    "value": {
+                     "image_value": {
+                      "alt": "Population simulation at the replication floor, over people crossing a blue plaza seen from above",
+                      "height": 314,
+                      "url": "https://pbs.twimg.com/card_img/2128561703633752064/kUkRIxcT?format=jpg&name=600x314",
+                      "width": 600
+                     },
+                     "type": "IMAGE"
+                    }
+                   },
+                   {
+                    "key": "summary_photo_image_alt_text",
+                    "value": {
+                     "string_value": "Population simulation at the replication floor, over people crossing a blue plaza seen from above",
+                     "type": "STRING"
+                    }
+                   },
+                   {
+                    "key": "thumbnail_image_color",
+                    "value": {
+                     "image_color_value": {
+                      "palette": [
+                       {
+                        "percentage": 89.32,
+                        "rgb": {
+                         "blue": 254,
+                         "green": 67,
+                         "red": 26
+                        }
+                       },
+                       {
+                        "percentage": 3.95,
+                        "rgb": {
+                         "blue": 254,
+                         "green": 116,
+                         "red": 87
+                        }
+                       },
+                       {
+                        "percentage": 3.41,
+                        "rgb": {
+                         "blue": 254,
+                         "green": 164,
+                         "red": 144
+                        }
+                       },
+                       {
+                        "percentage": 1.25,
+                        "rgb": {
+                         "blue": 254,
+                         "green": 206,
+                         "red": 195
+                        }
+                       },
+                       {
+                        "percentage": 0.5,
+                        "rgb": {
+                         "blue": 254,
+                         "green": 92,
+                         "red": 57
+                        }
+                       }
+                      ]
+                     },
+                     "type": "IMAGE_COLOR"
+                    }
+                   },
+                   {
+                    "key": "title",
+                    "value": {
+                     "string_value": "Population simulation at the replication floor | Aaru Research",
+                     "type": "STRING"
+                    }
+                   },
+                   {
+                    "key": "summary_photo_image_color",
+                    "value": {
+                     "image_color_value": {
+                      "palette": [
+                       {
+                        "percentage": 89.32,
+                        "rgb": {
+                         "blue": 254,
+                         "green": 67,
+                         "red": 26
+                        }
+                       },
+                       {
+                        "percentage": 3.95,
+                        "rgb": {
+                         "blue": 254,
+                         "green": 116,
+                         "red": 87
+                        }
+                       },
+                       {
+                        "percentage": 3.41,
+                        "rgb": {
+                         "blue": 254,
+                         "green": 164,
+                         "red": 144
+                        }
+                       },
+                       {
+                        "percentage": 1.25,
+                        "rgb": {
+                         "blue": 254,
+                         "green": 206,
+                         "red": 195
+                        }
+                       },
+                       {
+                        "percentage": 0.5,
+                        "rgb": {
+                         "blue": 254,
+                         "green": 92,
+                         "red": 57
+                        }
+                       }
+                      ]
+                     },
+                     "type": "IMAGE_COLOR"
+                    }
+                   },
+                   {
+                    "key": "summary_photo_image_x_large",
+                    "value": {
+                     "image_value": {
+                      "alt": "Population simulation at the replication floor, over people crossing a blue plaza seen from above",
+                      "height": 675,
+                      "url": "https://pbs.twimg.com/card_img/2128561703633752064/kUkRIxcT?format=png&name=2048x2048_2_exp",
+                      "width": 1200
+                     },
+                     "type": "IMAGE"
+                    }
+                   },
+                   {
+                    "key": "summary_photo_image",
+                    "value": {
+                     "image_value": {
+                      "alt": "Population simulation at the replication floor, over people crossing a blue plaza seen from above",
+                      "height": 314,
+                      "url": "https://pbs.twimg.com/card_img/2128561703633752064/kUkRIxcT?format=jpg&name=600x314",
+                      "width": 600
+                     },
+                     "type": "IMAGE"
+                    }
+                   },
+                   {
+                    "key": "photo_image_full_size_color",
+                    "value": {
+                     "image_color_value": {
+                      "palette": [
+                       {
+                        "percentage": 89.32,
+                        "rgb": {
+                         "blue": 254,
+                         "green": 67,
+                         "red": 26
+                        }
+                       },
+                       {
+                        "percentage": 3.95,
+                        "rgb": {
+                         "blue": 254,
+                         "green": 116,
+                         "red": 87
+                        }
+                       },
+                       {
+                        "percentage": 3.41,
+                        "rgb": {
+                         "blue": 254,
+                         "green": 164,
+                         "red": 144
+                        }
+                       },
+                       {
+                        "percentage": 1.25,
+                        "rgb": {
+                         "blue": 254,
+                         "green": 206,
+                         "red": 195
+                        }
+                       },
+                       {
+                        "percentage": 0.5,
+                        "rgb": {
+                         "blue": 254,
+                         "green": 92,
+                         "red": 57
+                        }
+                       }
+                      ]
+                     },
+                     "type": "IMAGE_COLOR"
+                    }
+                   },
+                   {
+                    "key": "photo_image_full_size_x_large",
+                    "value": {
+                     "image_value": {
+                      "alt": "Population simulation at the replication floor, over people crossing a blue plaza seen from above",
+                      "height": 675,
+                      "url": "https://pbs.twimg.com/card_img/2128561703633752064/kUkRIxcT?format=png&name=2048x2048_2_exp",
+                      "width": 1200
+                     },
+                     "type": "IMAGE"
+                    }
+                   },
+                   {
+                    "key": "card_url",
+                    "value": {
+                     "scribe_key": "card_url",
+                     "string_value": "https://t.co/ziO87o4yVW",
+                     "type": "STRING"
+                    }
+                   },
+                   {
+                    "key": "summary_photo_image_original",
+                    "value": {
+                     "image_value": {
+                      "alt": "Population simulation at the replication floor, over people crossing a blue plaza seen from above",
+                      "height": 675,
+                      "url": "https://pbs.twimg.com/card_img/2128561703633752064/kUkRIxcT?format=jpg&name=orig",
+                      "width": 1200
+                     },
+                     "type": "IMAGE"
+                    }
+                   }
+                  ],
+                  "card_platform": {
+                   "platform": {
+                    "audience": {
+                     "name": "production"
+                    },
+                    "device": {
+                     "name": "Swift",
+                     "version": "12"
+                    }
+                   }
+                  },
+                  "name": "summary_large_image",
+                  "url": "https://t.co/ziO87o4yVW",
+                  "user_refs_results": [
+                   {
+                    "result": {
+                     "__typename": "User",
+                     "affiliates_highlighted_label": {},
+                     "avatar": {
+                      "image_url": "https://pbs.twimg.com/profile_images/1954906387345010688/B0zjlpao_normal.jpg"
+                     },
+                     "core": {
+                      "created_at": "Sat Jun 08 03:26:56 +0000 2024",
+                      "name": "Aaru",
+                      "screen_name": "aaruHQ"
+                     },
+                     "id": "VXNlcjoxNzk5MjgxODE0NTUwNDk5MzI4",
+                     "is_blue_verified": true,
+                     "legacy": {
+                      "default_profile": true,
+                      "default_profile_image": false,
+                      "description": "",
+                      "entities": {
+                       "description": {},
+                       "url": {
+                        "urls": [
+                         {
+                          "display_url": "aaru.com",
+                          "expanded_url": "http://aaru.com",
+                          "indices": [
+                           0,
+                           23
+                          ],
+                          "url": "https://t.co/jfxY5NODHi"
+                         }
+                        ]
+                       }
+                      },
+                      "fast_followers_count": 0,
+                      "favourites_count": 163,
+                      "followers_count": 3283,
+                      "friends_count": 3,
+                      "has_custom_timelines": false,
+                      "is_translator": false,
+                      "listed_count": 23,
+                      "media_count": 7,
+                      "needs_phone_verification": false,
+                      "normal_followers_count": 3283,
+                      "possibly_sensitive": false,
+                      "profile_banner_url": "https://pbs.twimg.com/profile_banners/1799281814550499328/1754923880",
+                      "profile_interstitial_type": "",
+                      "statuses_count": 21,
+                      "time_zone": "",
+                      "translator_type": "none",
+                      "url": "https://t.co/jfxY5NODHi",
+                      "utc_offset": 0,
+                      "withheld_description": "",
+                      "withheld_scope": ""
+                     },
+                     "location": {
+                      "location": "nyc"
+                     },
+                     "parody_commentary_fan_label": "None",
+                     "privacy": {
+                      "protected": false
+                     },
+                     "profile_bio": {
+                      "description": ""
+                     },
+                     "profile_image_shape": "Square",
+                     "rest_id": "1799281814550499328",
+                     "verification": {
+                      "verified": false,
+                      "verified_type": "Business"
+                     }
+                    }
+                   },
+                   {
+                    "result": {
+                     "__typename": "User",
+                     "affiliates_highlighted_label": {},
+                     "avatar": {
+                      "image_url": "https://pbs.twimg.com/profile_images/1954906387345010688/B0zjlpao_normal.jpg"
+                     },
+                     "core": {
+                      "created_at": "Sat Jun 08 03:26:56 +0000 2024",
+                      "name": "Aaru",
+                      "screen_name": "aaruHQ"
+                     },
+                     "id": "VXNlcjoxNzk5MjgxODE0NTUwNDk5MzI4",
+                     "is_blue_verified": true,
+                     "legacy": {
+                      "default_profile": true,
+                      "default_profile_image": false,
+                      "description": "",
+                      "entities": {
+                       "description": {},
+                       "url": {
+                        "urls": [
+                         {
+                          "display_url": "aaru.com",
+                          "expanded_url": "http://aaru.com",
+                          "indices": [
+                           0,
+                           23
+                          ],
+                          "url": "https://t.co/jfxY5NODHi"
+                         }
+                        ]
+                       }
+                      },
+                      "fast_followers_count": 0,
+                      "favourites_count": 163,
+                      "followers_count": 3283,
+                      "friends_count": 3,
+                      "has_custom_timelines": false,
+                      "is_translator": false,
+                      "listed_count": 23,
+                      "media_count": 7,
+                      "needs_phone_verification": false,
+                      "normal_followers_count": 3283,
+                      "possibly_sensitive": false,
+                      "profile_banner_url": "https://pbs.twimg.com/profile_banners/1799281814550499328/1754923880",
+                      "profile_interstitial_type": "",
+                      "statuses_count": 21,
+                      "time_zone": "",
+                      "translator_type": "none",
+                      "url": "https://t.co/jfxY5NODHi",
+                      "utc_offset": 0,
+                      "withheld_description": "",
+                      "withheld_scope": ""
+                     },
+                     "location": {
+                      "location": "nyc"
+                     },
+                     "parody_commentary_fan_label": "None",
+                     "privacy": {
+                      "protected": false
+                     },
+                     "profile_bio": {
+                      "description": ""
+                     },
+                     "profile_image_shape": "Square",
+                     "rest_id": "1799281814550499328",
+                     "verification": {
+                      "verified": false,
+                      "verified_type": "Business"
+                     }
+                    }
+                   }
+                  ]
+                 },
+                 "rest_id": "https://t.co/ziO87o4yVW"
+                },
+                "cashtag_attachments": [],
+                "core": {
+                 "user_results": {
+                  "result": {
+                   "__typename": "User",
+                   "affiliates_highlighted_label": {},
+                   "avatar": {
+                    "image_url": "https://pbs.twimg.com/profile_images/1954906387345010688/B0zjlpao_normal.jpg"
+                   },
+                   "core": {
+                    "created_at": "Sat Jun 08 03:26:56 +0000 2024",
+                    "name": "Aaru",
+                    "screen_name": "aaruHQ"
+                   },
+                   "id": "VXNlcjoxNzk5MjgxODE0NTUwNDk5MzI4",
+                   "is_blue_verified": true,
+                   "legacy": {
+                    "default_profile": true,
+                    "default_profile_image": false,
+                    "description": "",
+                    "entities": {
+                     "description": {},
+                     "url": {
+                      "urls": [
+                       {
+                        "display_url": "aaru.com",
+                        "expanded_url": "http://aaru.com",
+                        "indices": [
+                         0,
+                         23
+                        ],
+                        "url": "https://t.co/jfxY5NODHi"
+                       }
+                      ]
+                     }
+                    },
+                    "fast_followers_count": 0,
+                    "favourites_count": 163,
+                    "followers_count": 3283,
+                    "friends_count": 3,
+                    "has_custom_timelines": false,
+                    "is_translator": false,
+                    "listed_count": 23,
+                    "media_count": 7,
+                    "needs_phone_verification": false,
+                    "normal_followers_count": 3283,
+                    "possibly_sensitive": false,
+                    "profile_banner_url": "https://pbs.twimg.com/profile_banners/1799281814550499328/1754923880",
+                    "profile_interstitial_type": "",
+                    "statuses_count": 21,
+                    "time_zone": "",
+                    "translator_type": "none",
+                    "url": "https://t.co/jfxY5NODHi",
+                    "utc_offset": 0,
+                    "withheld_description": "",
+                    "withheld_scope": ""
+                   },
+                   "location": {
+                    "location": "nyc"
+                   },
+                   "parody_commentary_fan_label": "None",
+                   "privacy": {
+                    "protected": false
+                   },
+                   "profile_bio": {
+                    "description": ""
+                   },
+                   "profile_image_shape": "Square",
+                   "rest_id": "1799281814550499328",
+                   "verification": {
+                    "verified": false,
+                    "verified_type": "Business"
+                   }
+                  }
+                 }
+                },
+                "disallowed_reply_controls": [],
+                "edit_control": {
+                 "edit_tweet_ids": [
+                  "2103151766451999209"
+                 ],
+                 "editable_until_msecs": "1790269030000",
+                 "edits_remaining": "5",
+                 "is_edit_eligible": false
+                },
+                "is_translatable": false,
+                "legacy": {
+                 "bookmark_count": 9,
+                 "conversation_id_str": "2103151735271231762",
+                 "created_at": "Thu Sep 24 15:57:10 +0000 2026",
+                 "display_text_range": [
+                  0,
+                  23
+                 ],
+                 "entities": {
+                  "urls": [
+                   {
+                    "display_url": "aaru.com/publications/p…",
+                    "expanded_url": "https://aaru.com/publications/population-simulation-at-the-replication-floor-research",
+                    "indices": [
+                     0,
+                     23
+                    ],
+                    "url": "https://t.co/ziO87o4yVW"
+                   }
+                  ]
+                 },
+                 "favorite_count": 18,
+                 "full_text": "https://t.co/ziO87o4yVW",
+                 "id_str": "2103151766451999209",
+                 "in_reply_to_screen_name": "aaruHQ",
+                 "in_reply_to_status_id_str": "2103151735271231762",
+                 "in_reply_to_user_id_str": "1799281814550499328",
+                 "is_quote_status": false,
+                 "lang": "zxx",
+                 "possibly_sensitive": false,
+                 "possibly_sensitive_editable": true,
+                 "quote_count": 0,
+                 "reply_count": 0,
+                 "retweet_count": 0,
+                 "user_id_str": "1799281814550499328"
+                },
+                "rest_id": "2103151766451999209",
+                "views": {
+                 "count": "3822",
+                 "state": "EnabledWithCount"
+                }
+               }
+              }
+             }
+            }
+           }
+          ],
+          "metadata": {
+           "conversationMetadata": {
+            "allTweetIds": [
+             "2103151735271231762",
+             "2103151766451999209"
+            ],
+            "enableDeduplication": true
+           }
+          }
+         },
+         "entryId": "profile-conversation-2130540344540921858",
+         "sortIndex": "2130540344540921854"
+        },
+        {
+         "content": {
+          "__typename": "TimelineTimelineCursor",
+          "cursorType": "Top",
+          "entryType": "TimelineTimelineCursor",
+          "value": "DAAHCgABHZEzJ8AAJxELAAIAAAATMjEyNDI0MzA2NTAwMzE4ODU5OQgAAwAAAAEAAA"
+         },
+         "entryId": "cursor-top-2130540344540921857",
+         "sortIndex": "2130540344540921857"
+        },
+        {
+         "content": {
+          "__typename": "TimelineTimelineCursor",
+          "cursorType": "Bottom",
+          "entryType": "TimelineTimelineCursor",
+          "value": "DAAHCgABHZEzJ7____MLAAIAAAATMTgzNzIwNTI2NzQ1NDU2MjYyOAgAAwAAAAIAAA"
+         },
+         "entryId": "cursor-bottom-2130540344540921843",
+         "sortIndex": "2130540344540921843"
+        }
+       ],
+       "type": "TimelineAddEntries"
+      }
+     ],
+     "metadata": {
+      "scribeConfig": {
+       "page": "profileBest"
+      }
+     }
+    }
+   }
+  },
+  {
+   "__typename": "User",
+   "timeline": {
+    "timeline": {
+     "instructions": [
+      {
+       "entries": [
+        {
+         "content": {
+          "__typename": "TimelineTimelineCursor",
+          "cursorType": "Top",
+          "entryType": "TimelineTimelineCursor",
+          "value": "DAAHCgABHZEzJ8AAJwQLAAIAAAATMTgzNzIwNTI2NzQ1NDU2MjYyOAgAAwAAAAEAAA"
+         },
+         "entryId": "cursor-top-2130540344540921844",
+         "sortIndex": "2130540344540921844"
+        },
+        {
+         "content": {
+          "__typename": "TimelineTimelineCursor",
+          "cursorType": "Bottom",
+          "entryType": "TimelineTimelineCursor",
+          "value": "DAAHCgABHZEzJ7____MLAAIAAAATMTgzNzIwNTI2NzQ1NDU2MjYyOAgAAwAAAAIAAA"
+         },
+         "entryId": "cursor-bottom-2130540344540921843",
+         "sortIndex": "2130540344540921843"
+        }
+       ],
+       "type": "TimelineAddEntries"
+      }
+     ],
+     "metadata": {
+      "scribeConfig": {
+       "page": "profileBest"
+      }
+     }
+    }
+   }
+  }
+ ]
+}
