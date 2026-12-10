@@ -17,6 +17,11 @@ jobs:
   pytest:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every version requires-python allows: argparse output differs between them.
+        python: ['3.11', '3.12', '3.13', '3.14', '3.15']
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -28,6 +33,7 @@ jobs:
         with:
           version: '0.13.7'
           enable-cache: false
+          python-version: ${{ matrix.python }}
       - run: uv sync --locked
       - name: The built wheel installs and runs
         run: |
