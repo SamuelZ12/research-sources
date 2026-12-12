@@ -1,6 +1,6 @@
 [project]
 name = "research-sources"
-version = "0.3.2"
+version = "0.3.3"
 description = "Read-only research sources (X, Reddit, Hacker News, YouTube, LinkedIn and App Store reviews) for agents, as one JSON CLI"
 readme = "README.md"
 license = "MIT"
