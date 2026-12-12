@@ -611,12 +611,22 @@ def test_replies_upstream_failure(run):
 
 
 def test_replies_to_a_missing_post_is_not_found(run):
-    fake = FakeTransport(fx=[(404, {})] * 3)
+    fake = FakeTransport(fx=[(404, {})] * 4, syndication=[(404, b"")])
     code, env, _ = run(["replies", POST], fake)
     assert code == 1 and env["error"]["code"] == "not_found"
-    assert env["items"] == [] and len(fake.urls) == 3
+    assert env["items"] == [] and len(fake.urls) == 5
     assert env["error"]["message"] == f"fxtwitter conversation {POST}: HTTP 404"
     assert env["meta"]["attempts"][0]["outcome"] == "not_found"
+
+
+def test_replies_404_on_a_live_post_is_upstream_error(run):
+    """FxTwitter's conversation lookup 404'd a live post for minutes on 2026-12-11."""
+    fake = FakeTransport(fx=[(404, {})] * 3 + [(200, load("x_fx_status.json"))])
+    code, env, _ = run(["replies", POST], fake)
+    assert code == 1 and env["error"]["code"] == "upstream_error"
+    assert env["error"]["message"] == (f"fxtwitter conversation {POST}: HTTP 404, but the post exists. "
+                                       "FxTwitter's reply lookup fails on some posts for a while; rerun later.")
+    assert env["meta"]["attempts"][0]["outcome"] == "upstream_error"
 
 
 # --- error codes follow the kind of failure, not its wording -------------------

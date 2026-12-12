@@ -270,7 +270,9 @@ def replies(client, post_id, rank="likes", limit=100):
     accepted reply. A page with new replies but no accepted replies raises Mismatch.
 
     Stops on a missing or repeated cursor or a page with no new replies. A 404 that outlasts the
-    retries raises NotFound: no such post.
+    retries raises NotFound only when `read` also finds no such post. FxTwitter's conversation
+    lookup can 404 a live post for minutes (2026-12-11: 3 tries in 7 s failed on a post `read`
+    returned, then the same call gave 100 replies), so otherwise it is an upstream error.
 
     Returns the post's reply count when a page with no new replies ended it while the count was
     higher than the replies returned, else None. FxTwitter ends long conversations this way: for
@@ -284,7 +286,11 @@ def replies(client, post_id, rank="likes", limit=100):
         params = {"ranking_mode": rank} | ({"cursor": cursor} if cursor else {})
         data, failure = fx_json(client, f"{FX_API}/conversation/{post_id}?{urlencode(params)}", "replies")
         if not data:
-            raise failure.error(f"fxtwitter conversation {post_id}", missing=True)
+            what = f"fxtwitter conversation {post_id}"
+            if failure.status == 404 and read(client, post_id).get("code") != "not_found":
+                raise HttpError(f"{what}: HTTP 404, but the post exists. FxTwitter's reply lookup "
+                                "fails on some posts for a while; rerun later.")
+            raise failure.error(what, missing=True)
         # A later page has `"status": null` when FxTwitter's lookup of the post failed; its replies still count.
         if "status" in data and not (cursor and data["status"] is None) and (
                 not isinstance(data["status"], dict) or data["status"].get("id") != post_id):
