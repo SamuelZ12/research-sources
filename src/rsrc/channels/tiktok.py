@@ -10,29 +10,22 @@ The caption file comes from TikTok's CDN in one plain request from here.
 """
 
 import argparse
-import json
 import math
-import os
 import re
-import secrets
 import time
 from datetime import date, datetime, timezone
-from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
-from rsrc import checks, ego, http, proc
+from rsrc import http
 from rsrc import envelope as env
+from rsrc.channels import ego_page
 from rsrc.channels import youtube_original as captions
-from rsrc.channels.reddit import CLEANUP, output_tail, result_line
 
 CHANNEL = "tiktok"
 BACKEND = "ego-browser"
 CAPTION_BACKEND = "tiktok-caption"
 SOURCE = "tiktok"
 BASE = "https://www.tiktok.com"
-SCRIPT = Path(__file__).with_name("tiktok_page.js")
-MARKER = "RSRC_TIKTOK "
-TIMEOUT = 120
 PACE_MS = 1500
 MAX_PAGES = 3
 DEFAULT_LIMIT = 12
@@ -51,13 +44,6 @@ MISSING_CODES = frozenset({10204, 10216, 10222})
 STATS = (("views", "playCount"), ("likes", "diggCount"), ("comments", "commentCount"),
          ("shares", "shareCount"), ("saves", "collectCount"))
 SIGN_IN = "sign in to TikTok in Ego Lite, then rerun"
-
-
-def missing_browser():
-    command = ego.download_command()
-    if command:
-        return f"ego-browser not found; install Ego Lite ({command}), keep it running and " + SIGN_IN
-    return f"ego-browser not found. TikTok needs Ego Lite, which is not available on {ego.system()}"
 
 
 # Checked in order: the first fact that holds names the error. A rate limit or block stops TikTok
@@ -473,47 +459,8 @@ def _caption_transport(method, url, headers, body):
 
 # --- Ego -------------------------------------------------------------------------
 
-def _load(ctx, request: dict) -> tuple[dict | None, tuple[str, str] | None, dict]:
-    """(page JSON, None, attempt) or (None, (code, message), attempt)."""
-    space = f"rsrc tiktok {os.getpid()}-{secrets.token_hex(8)}"
-    inputs = {**request, "space": space, "pace_ms": PACE_MS, "block_markers": list(checks.BLOCK_MARKERS)}
-    code = f"const INPUT = {json.dumps(inputs)};\n" + SCRIPT.read_text(encoding="utf-8")
-    runner = ctx.runner or proc.run
-    started = time.monotonic()
-    try:
-        result = runner(["ego-browser", "nodejs", "-e", code], TIMEOUT)
-    except KeyboardInterrupt:
-        _cleanup(runner, space)
-        raise
-    except proc.Missing:
-        return None, ("config", missing_browser()), \
-            env.attempt(BACKEND, "config")
-    except proc.Timeout:
-        _cleanup(runner, space)
-        return None, ("timeout", f"ego-browser did not finish within {TIMEOUT} s"), \
-            env.attempt(BACKEND, "timeout", ms=env.elapsed_ms(started))
-    ms = env.elapsed_ms(started)
-    if result.code:
-        _cleanup(runner, space)
-    line = result_line(result, MARKER)
-    try:
-        page = json.loads(line[len(MARKER):]) if line is not None else None
-    except ValueError:
-        page = None
-    if result.code or not isinstance(page, dict):
-        tail = output_tail(result, MARKER)
-        message = f"ego-browser exited with code {result.code}" if result.code else "ego-browser printed no result"
-        return None, ("upstream_error", f"{message}: {tail}" if tail else message), \
-            env.attempt(BACKEND, "upstream_error", ms=ms)
-    return page, None, env.attempt(BACKEND, "ok", page.get("requests"), ms)
-
-
-def _cleanup(runner, space: str) -> None:
-    code = f"const INPUT = {json.dumps({'space': space})};\n" + CLEANUP.read_text(encoding="utf-8")
-    try:
-        runner(["ego-browser", "nodejs", "-e", code], 15)
-    except (proc.Missing, proc.Timeout, OSError):
-        pass  # Best-effort cleanup; keep the original failure.
+def _load(ctx, request):
+    return ego_page.load(ctx, request, "TikTok", PACE_MS)
 
 
 # --- values ----------------------------------------------------------------------
