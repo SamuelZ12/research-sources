@@ -10,6 +10,7 @@ from rsrc.channels import ego_page
 
 CHANNEL = "rednote"
 PACE_MS = 2000
+SEARCH_PAGES = 2
 COMMENT_PAGES = 6
 HOSTS = {"rednote.com", "www.rednote.com", "xiaohongshu.com", "www.xiaohongshu.com"}
 ID = re.compile(r"[a-fA-F0-9]{24}")
@@ -56,7 +57,7 @@ def run_search(args, ctx):
     label, tag = SORTS[args.sort]
     inputs = dict(query=args.query, limit=args.limit, sort=args.sort, since=args.since.isoformat() if args.since else None)
     return _run(ctx, inputs, dict(action="search", query=args.query, limit=args.limit, sort=args.sort,
-                                  label=label, tag=tag))
+                                  label=label, tag=tag, search_pages=SEARCH_PAGES))
 
 
 def run_read(args, ctx):
@@ -83,7 +84,8 @@ def _object(value):
     return value if isinstance(value, dict) else {}
 
 
-def _answer(page, kind, answer):
+def _answer(kind, answer, page=None):
+    page = page or {}
     answer = _object(answer)
     body = _object(answer.get("body"))
     data = _object(body.get("data"))
@@ -98,7 +100,7 @@ def _answer(page, kind, answer):
                    or status in REFUSALS or code in BLOCK_CODES,
         "guest": page.get("signed_in") is False or data.get("guest") is True or code in AUTH_CODES,
         "missing": kind == "feed" and (code in MISSING_CODES or (code == 0 and data.get("items") == [])),
-        "unknown": (page.get("signed_in") is not True or status != 200 or type(code) is not int or code != 0
+        "unknown": ((page and page.get("signed_in") is not True) or status != 200 or type(code) is not int or code != 0
                     or body.get("success") is False),
     }
     for fact, error, message in RULES:
@@ -108,15 +110,20 @@ def _answer(page, kind, answer):
 
 
 def _load(ctx, request):
-    page, failure, attempt = ego_page.load(ctx, {**request, "refusals": REFUSALS}, "RedNote", PACE_MS)
+    inputs = {**request, "refusals": REFUSALS, "stop_codes": AUTH_CODES + BLOCK_CODES}
+    page, failure, attempt = ego_page.load(ctx, inputs, "RedNote", PACE_MS)
     if not failure:
         failures = []
         login = {"kind": "login", "status": page.get("status"), "body": {"code": 0}}
         for answer in [*page.get("failures", []), login]:
             try:
-                _answer(page, answer["kind"], answer)
+                _answer(answer["kind"], answer, page)
             except _Failure as exc:
                 failures.append(exc.args)
+        if page.get("url"):
+            final = urlsplit(page["url"])
+            if final.scheme != "https" or final.netloc not in HOSTS:
+                failures.append(("upstream_error", "RedNote redirected outside the expected site"))
         if failures:
             priority = [code for _, code, _ in RULES]
             failure = min(failures, key=lambda f: priority.index(f[0]))
@@ -133,7 +140,7 @@ def _run(ctx, inputs, request):
     page, failure, attempt = _load(ctx, request)
     meta = {"attempts": [attempt], "notes": []}
     items = []
-    if not failure:
+    if page and page.get("signed_in") is True:
         try:
             url = urlsplit(page.get("origin") or page.get("url", ""))
             if url.scheme != "https" or url.netloc not in HOSTS:
@@ -144,7 +151,7 @@ def _run(ctx, inputs, request):
             else:
                 _read(page, origin, request, items, meta)
         except _Failure as exc:
-            failure = exc.args
+            failure = failure or exc.args
             attempt["outcome"] = failure[0]
     return env.envelope(CHANNEL, request["action"], inputs, ego_page.BACKEND, items, meta=meta,
                         error=env.error(*failure) if failure else None)
@@ -154,10 +161,19 @@ def _changed(what):
     raise _Failure("upstream_error", f"RedNote sent no readable {what}; the page may have changed")
 
 
-def _rows(page, kind, answer):
-    data = _answer(page, kind, answer)
+def _optional_list(obj, key):
+    value = obj.get(key)
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        _changed(key)
+    return value
+
+
+def _rows(kind, answer):
+    data = _answer(kind, answer)
     rows = data.get("comments" if kind == "comments" else "items")
-    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+    if not isinstance(rows, list):
         _changed(kind)
     if kind != "feed" and not isinstance(data.get("has_more"), bool):
         _changed(kind)
@@ -169,8 +185,11 @@ def _search(page, origin, inputs, items, meta):
         _changed("search results")
     seen, old = set(), 0
     for answer in page["search"]:
-        rows, _ = _rows(page, "search", answer)
+        rows, more = _rows("search", answer)
         for row in rows:
+            if len(items) == inputs["limit"]:
+                break
+            row = _object(row)
             if row.get("model_type") == "hot_query":
                 continue
             item = _note(origin, row, row.get("xsec_token"), search=True)
@@ -179,9 +198,13 @@ def _search(page, origin, inputs, items, meta):
             seen.add(item["id"])
             if inputs["since"] and item["published_at"][:10] < inputs["since"]:
                 old += 1
-            elif len(items) < inputs["limit"]:
+            else:
                 item["raw"]["sort_tag"] = answer.get("tag")
                 items.append(item)
+        if len(items) == inputs["limit"]:
+            break
+    if more and len(page["search"]) >= SEARCH_PAGES and len(items) < inputs["limit"]:
+        meta["truncated"] = "request_cap"
     if page.get("stalled"):
         _changed("second search page")
     if old:
@@ -189,8 +212,8 @@ def _search(page, origin, inputs, items, meta):
 
 
 def _read(page, origin, request, items, meta):
-    rows, _ = _rows(page, "feed", page.get("feed"))
-    note = _note(origin, rows[0], request["token"], search=False)
+    rows, _ = _rows("feed", page.get("feed"))
+    note = _note(origin, _object(rows[0]), request["token"], search=False)
     if note["id"] != request["id"]:
         raise _Failure("url_mismatch", f"asked for {request['id']}, RedNote returned {note['id']}")
     items.append(note)
@@ -200,12 +223,14 @@ def _read(page, origin, request, items, meta):
     answers = page.get("comments") or []
     seen, more = set(), True
     for answer in answers:
-        rows, more = _rows(page, "comments", answer)
+        rows, more = _rows("comments", answer)
         for row in rows:
-            comment = _comment(row, note)
-            if comment["id"] not in seen and len(seen) < limit:
+            comment = _comment(_object(row), note)
+            if comment["id"] not in seen:
                 items.append(comment)
                 seen.add(comment["id"])
+                if len(seen) == limit:
+                    return
     if len(seen) < limit:
         if more and len(answers) < COMMENT_PAGES:
             _changed("next comment page")
@@ -254,7 +279,7 @@ def _note(origin, row, token, *, search):
         published = _utc(card.get("time"))
         translation = _object(card.get("note_translation"))
         raw.update(ip_location=card.get("ip_location"), updated_at=_utc(card.get("last_update_time")),
-                   tags=card.get("tag_list"), media=[x["url_default"] for x in card.get("image_list") or []
+                   tags=card.get("tag_list"), media=[x["url_default"] for x in _optional_list(card, "image_list")
                                                     if _text(_object(x).get("url_default"))],
                    translation={k: translation[k] for k in ("title_trans", "desc_trans", "desc_language") if k in translation})
     counts = _object(card.get("interact_info"))
@@ -272,12 +297,12 @@ def _comment(row, note, *, reply=False):
     user = _object(row.get("user_info"))
     raw = dict(kind="reply" if reply else "comment", note_id=note["id"], user_id=user.get("user_id"),
                translation=_text(row.get("content_translation")), ip_location=row.get("ip_location"),
-               is_author="is_author" in (row.get("show_tags") or []))
+               is_author="is_author" in _optional_list(row, "show_tags"))
     if reply:
         raw["target_comment"] = _object(row.get("target_comment")).get("id")
     else:
         raw["reply_count"] = _count(row.get("sub_comment_count"), raw, "reply_count")
-        raw["replies"] = [_comment(_object(r), note, reply=True) for r in row.get("sub_comments") or []]
+        raw["replies"] = [_comment(_object(r), note, reply=True) for r in _optional_list(row, "sub_comments")]
     return env.item(id=row["id"], url=note["url"], source=CHANNEL, published_at=_utc(row.get("create_time")),
                     author=_text(user.get("nickname")), text=_text(row.get("content")), raw=raw,
                     engagement={"likes": _count(row.get("like_count"), raw, "likes")})

@@ -59,8 +59,8 @@ def load(ctx, request: dict, site: str, pace_ms: int) -> tuple[dict | None, tupl
 
 
 def _cleanup(runner, space: str) -> None:
-    code = f"const INPUT = {json.dumps({'space': space})};\n" + CLEANUP.read_text(encoding="utf-8")
     try:
+        code = f"const INPUT = {json.dumps({'space': space})};\n" + CLEANUP.read_text(encoding="utf-8")
         runner(["ego-browser", "nodejs", "-e", code], 15)
     except (proc.Missing, proc.Timeout, OSError):
         pass  # Best-effort cleanup; keep the original failure.

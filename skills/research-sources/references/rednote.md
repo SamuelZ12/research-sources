@@ -25,7 +25,7 @@ Pass the full URL from search, in quotes. Keep `xsec_token` in the query string.
 
 Each command opens Explore in a temporary Ego task space and closes it at the end. `rsrc` waits at least two seconds between actions. RedNote can load several answers for one action.
 
-- Search types into the search box, optionally clicks a sort filter and scrolls at most twice. It reads at most two pages of results for the chosen sort.
+- Search types into the search box, optionally clicks a sort filter and scrolls at most twice. It reads at most two pages of results for the chosen sort. `meta.truncated` is `request_cap` if those two pages fall short of `--limit` and RedNote has more.
 - Read opens the note inside Explore and scrolls at most five times for six comment pages. If that cap cuts the comments short, `meta.truncated` is `request_cap`.
 - `blocked` includes verification pages, captchas and HTTP 403, 429, 461 or 471. On `blocked`, `rate_limited` or `auth_failed`, stop all RedNote commands, login checks and RedNote pages in Ego Lite. Do not retry. On `auth_failed`, ask the user to sign in before another session.
 - `not_found` means the note is missing or private. `url_mismatch` means RedNote returned another note. If `upstream_error` says the page may have changed, report it rather than retrying.

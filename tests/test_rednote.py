@@ -186,3 +186,54 @@ def test_comment_cap(run, page):
     page["comments"] = page["comments"][:1] * 6
     out, _ = run([*READ, "--comments", "50"])
     assert out["meta"]["truncated"] == "request_cap" and len(out["items"]) == 3
+
+
+def test_captured_api_failures_before_results(run, page):
+    page["search"] = []
+    page["failures"] = [{"kind": "login", "status": 200, "body": {"code": 0, "data": {"guest": True}}}]
+    assert run(SEARCH, 1)[0]["error"]["code"] == "auth_failed"
+    page["failures"].append({"kind": "search", "status": 200, "body": {"code": 300012}})
+    assert run(SEARCH, 1)[0]["error"]["code"] == "blocked"
+
+
+def test_timeout_survives_missing_cleanup_script(capsys, monkeypatch, tmp_path):
+    from rsrc.channels import ego_page
+
+    monkeypatch.setattr(ego_page, "CLEANUP", tmp_path / "missing.js")
+
+    def timeout(cmd, seconds):
+        raise proc.Timeout("timed out")
+
+    assert cli.main(["rednote", *SEARCH], cli.Context(environ={}, runner=timeout)) == 1
+    assert json.loads(capsys.readouterr().out)["error"]["code"] == "timeout"
+
+
+def test_block_keeps_earlier_comments(run, page):
+    page["blocked"] = True
+    page["status"] = 429
+    page["comments"].pop()
+    out, _ = run(READ, 1)
+    assert out["error"]["code"] == "blocked"
+    assert [x["raw"]["kind"] for x in out["items"]] == ["note", "comment", "comment"]
+
+
+def test_limit_skips_unused_rows_and_reports_search_cap(run, page):
+    assert run([*SEARCH, "--limit", "40"])[0]["meta"]["truncated"] == "request_cap"
+    page["search"][0]["body"]["data"]["items"][1] = None
+    page["comments"][0]["body"]["data"]["comments"][1] = None
+    assert len(run([*SEARCH, "--limit", "1"])[0]["items"]) == 1
+    assert len(run([*READ, "--comments", "1"])[0]["items"]) == 2
+
+
+def test_redirect_after_login(run, page):
+    page.update(origin="https://www.rednote.com", url="https://example.invalid/")
+    assert run(SEARCH, 1)[0]["error"]["code"] == "upstream_error"
+
+
+@pytest.mark.parametrize("key", ["image_list", "show_tags", "sub_comments"])
+def test_malformed_optional_list(run, page, key):
+    if key == "image_list":
+        page["feed"]["body"]["data"]["items"][0]["note_card"][key] = True
+    else:
+        page["comments"][0]["body"]["data"]["comments"][0][key] = True
+    assert run(READ, 1)[0]["error"]["code"] == "upstream_error"

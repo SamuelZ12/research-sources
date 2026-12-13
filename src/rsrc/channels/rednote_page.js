@@ -8,9 +8,12 @@ const routes = new Map([
 const out = { signed_in: null, blocked: false, requests: 0, search: [], feed: null, comments: [] };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const posts = new Map();
+const beforePush = new Set();
+const earlyPages = new Map();
 const pending = new Map();
 const comments = new Map();
 let sorted = false;
+let generalTag;
 let pushedNote = false;
 let last = 0;
 
@@ -26,6 +29,24 @@ function postData(request) {
   }
 }
 
+function requested(kind, url, post, id) {
+  if (kind === "login") return true;
+  if (kind === "comments") return INPUT.comments > 0 && url.searchParams.get("note_id") === INPUT.id;
+  if (kind === "feed") return pushedNote && !beforePush.has(id) && out.feed?.body.data?.items?.[0]?.note_card?.note_id !== INPUT.id;
+  if (!post || post.sorted !== sorted) return false;
+  if (out.search.length) return post.tag === out.search[0].tag;
+  if (!sorted) return true;
+  if (INPUT.tag) return post.tag === INPUT.tag;
+  return post.tag && post.tag !== generalTag && post.tag !== "general";
+}
+
+function recordFailure(kind, status, body) {
+  if (status === 200 && body.code === 0 && body.data?.guest !== true && body.success !== false) return;
+  const { code, msg, success } = body;
+  (out.failures ??= []).push({ kind, status, body: { code, success, msg: kind === "login" ? undefined : msg,
+    data: { guest: body.data?.guest === true } } });
+}
+
 async function collect(page, requestId, { kind, url, status }) {
   let body;
   try {
@@ -36,23 +57,33 @@ async function collect(page, requestId, { kind, url, status }) {
     return;
   }
   if (body?.code === undefined) return;
-  if (status !== 200 || body.code !== 0 || body.data?.guest === true || body.success === false) {
-    const { code, msg, success } = body;
-    (out.failures ??= []).push({ kind, status, body: { code, success, msg: kind === "login" ? undefined : msg,
-      data: { guest: body.data?.guest === true } } });
+  const post = posts.get(requestId);
+  const relevant = requested(kind, url, post, requestId);
+  const stop = INPUT.stop_codes.includes(body.code) || body.data?.guest === true;
+  if (stop) recordFailure(kind, status, body);
+  if (!relevant) return;
+  if (kind === "search") {
+    const answer = { status, body, tag: post.tag, page: post.page };
+    // Page two can finish before page one establishes the selected filter tag.
+    if (post.page > 1 && !out.search.length) {
+      earlyPages.set(post.tag, answer);
+      return;
+    }
+    if (out.search.some(a => a.page === post.page)) return;
+    out.search.push(answer);
+    const early = earlyPages.get(post.tag);
+    if (early) {
+      out.search.push(early);
+      earlyPages.clear();
+      recordFailure(kind, early.status, early.body);
+    }
   }
+  if (!stop) recordFailure(kind, status, body);
   if (kind === "login") {
     out.signed_in = body.code === 0 && typeof body.data?.guest === "boolean" ? !body.data.guest : null;
-  } else if (kind === "search") {
-    const post = posts.get(requestId);
-    if (!post || post.sorted !== sorted || (sorted && INPUT.tag && post.tag !== INPUT.tag)) return;
-    if (out.search.length < 2 && !out.search.some(a => a.page === post.page)) {
-      out.search.push({ status, body, tag: post.tag, page: post.page });
-      out.search.sort((a, b) => a.page - b.page);
-    }
   } else if (kind === "feed") {
     out.feed = { status, body };
-  } else if (url.searchParams.get("note_id") === INPUT.id) {
+  } else if (kind === "comments") {
     comments.set(url.searchParams.get("cursor") || "", { status, body });
   }
 }
@@ -71,19 +102,25 @@ async function sample(page) {
   out.blocked ||= challenge || state.captcha || INPUT.refusals.includes(state.status);
   for (const { method, params } of await page.events()) {
     const id = params?.requestId;
-    if (method === "Network.requestWillBeSent" && params.request?.postData) {
+    if (method === "Network.requestWillBeSent") {
+      if (!pushedNote && params.request?.url?.includes("/api/sns/web/v1/feed")) beforePush.add(id);
+      if (!params.request?.postData) continue;
       const post = postData(params.request);
-      if ([1, 2].includes(post?.page)) posts.set(id, { sorted, page: post.page, tag: post.filters?.[0]?.tags?.[0] });
+      if (typeof post?.keyword === "string" && post.keyword.trim() === INPUT.query?.trim() &&
+          Number.isInteger(post.page) &&
+          post.page >= 1 && post.page <= INPUT.search_pages) {
+        posts.set(id, { sorted, page: post.page, tag: post.filters?.[0]?.tags?.[0] });
+      }
     } else if (method === "Network.responseReceived") {
       const { status, url: address } = params.response;
       const url = new URL(address);
-      if (!site(url) || !url.pathname.startsWith("/api/")) continue;
+      if (!site(url) || (params.type !== "Document" && !url.pathname.startsWith("/api/"))) continue;
       if (INPUT.refusals.includes(status)) {
         out.blocked = true;
         out.status = status;
       }
       const kind = routes.get(url.pathname);
-      if (kind && (kind !== "feed" || pushedNote)) pending.set(id, { kind, status, url });
+      if (kind) pending.set(id, { kind, status, url });
     } else if (method === "Network.loadingFinished" && pending.has(id)) {
       await collect(page, id, pending.get(id));
       pending.delete(id);
@@ -136,26 +173,30 @@ async function search(page) {
   action();
   await page.keyboard.press("Enter");
   const first = () => out.search[0]?.page === 1;
-  if (!await wait(page, first)) { out.search = []; return; }
+  if (!await wait(page, first)) {
+    if (INPUT.sort !== "general") out.search = [];
+    return;
+  }
   if (INPUT.sort !== "general") {
-    if (!await pace(page)) return;
-    out.search = [];
+    generalTag = out.search[0].tag;
+    if (!await pace(page)) { out.search = []; return; }
     const filter = await point(page, ".filter");
-    if (!filter) return;
+    if (!filter) { out.search = []; return; }
     await page.mouse.move(...filter);
     await sleep(500);
     const tag = await point(page, ".filter-panel .filters .tags > *", INPUT.label);
-    if (!tag || !await sample(page)) return;
+    if (!tag || !await sample(page)) { out.search = []; return; }
     out.search = [];
+    earlyPages.clear();
     sorted = true;
     action();
     await page.mouse.click(...tag);
-    if (!await wait(page, first)) { out.search = []; return; }
+    if (!await wait(page, first)) return;
   }
   const data = out.search[0].body.data;
   if (!data?.has_more || !Array.isArray(data.items) ||
       data.items.filter(row => row?.model_type === "note").length >= INPUT.limit) return;
-  const second = () => out.search.length === 2;
+  const second = () => out.search.length === INPUT.search_pages;
   if (await wait(page, second, 2000) || out.failures || out.blocked) return;
   for (let i = 0; i < 2; i++) {
     if (!await pace(page) || second()) return;
@@ -178,8 +219,9 @@ async function read(page) {
   }, { id: INPUT.id, token: INPUT.token });
   if (!pushed) return;
   action();
-  if (!await wait(page, () => out.feed)) return;
-  if (out.feed.body.data?.items?.[0]?.note_card?.note_id !== INPUT.id) return;
+  if (!await wait(page, () => out.feed && (!out.feed.body.data?.items?.length ||
+      out.feed.body.data.items[0]?.note_card?.note_id === INPUT.id))) return;
+  if (!out.feed.body.data?.items?.length) return;
   let cursor = "";
   const seen = new Set();
   const ids = new Set();

@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 
 const script = readFileSync(new URL("../src/rsrc/channels/rednote_page.js", import.meta.url), "utf8");
 const fixture = JSON.parse(readFileSync(new URL("./fixtures/rednote.json", import.meta.url)));
-const search = { action: "search", query: "claude code", limit: 40, sort: "general" };
+const search = { action: "search", query: "claude code", limit: 40, search_pages: 2, sort: "general" };
 const read = { action: "read", id: "6b153a6700000000150256bc", token: "FIXTURE_TOKEN=", comments: 20, comment_pages: 6 };
 const check = { action: "check" };
 const paths = { login: "v2/user/me", search: "v1/search/notes", feed: "v1/feed", comments: "v2/comment/page" };
@@ -35,7 +35,7 @@ async function run(input, options = {}) {
     if (delay) return finish;
     finish();
   }
-  let late;
+  let late, oldFeed, targetFeed;
   const page = {
     async cdp(method, params) {
       if (method === "Network.enable") { enabled = true; return; }
@@ -43,12 +43,17 @@ async function run(input, options = {}) {
       if (!bodies.has(params.requestId)) throw Error("no response body");
       return { base64Encoded: true, body: Buffer.from(JSON.stringify(bodies.get(params.requestId))).toString("base64") };
     },
-    async events() { return events.splice(0); },
+    async events() {
+      const batch = events.splice(0);
+      if (targetFeed) { targetFeed(); targetFeed = null; }
+      return batch;
+    },
     async goto(url) {
       assert.ok(enabled);
       assert.equal(url, "https://www.rednote.com/explore");
       action("load");
       send("login", {}, { host: "evilrednote.com", status: 403 });
+      oldFeed = send("feed", { code: 0, data: { items: [] } }, { delay: true });
       const login = structuredClone(fixture.user_me);
       login.data.user_id = login.data.nickname = "VIEWER_SENTINEL";
       if (options.guest) login.data.guest = true;
@@ -59,8 +64,10 @@ async function run(input, options = {}) {
       async type(text) { assert.equal(text, input.query); action("type"); },
       async press(key) {
         assert.equal(key, "Enter");
-        send("search", options.first ?? fixture.search_page1, { post: { page: 1 }, status: options.status });
-        if (!options.wheel) late = send("search", fixture.search_page2, { post: { page: 2 }, delay: input.sort !== "general" });
+        send("search", fixture.search_page2, { post: { keyword: "other", page: 1 } });
+        send("search", options.first ?? fixture.search_page1, { post: { keyword: input.query, page: 1 }, status: options.status });
+        send("search", fixture.search_page1, { post: fixture.post });
+        if (!options.wheel) late = send("search", input.sort === "general" ? fixture.search_page2 : { code: 999 }, { post: { keyword: input.query, page: 2 }, delay: input.sort !== "general" });
       },
     },
     mouse: {
@@ -70,15 +77,16 @@ async function run(input, options = {}) {
         assert.deepEqual([x, y], [45, 5]);
         action("sort");
         late();
-        if (input.tag) send("search", fixture.search_page1, { post: { page: 1 } });
+        send("search", fixture.search_page1, { post: { keyword: input.query, page: 1 } });
         const post = structuredClone(fixture.post);
         if (!input.tag) post.filters[0].tags = ["observed_tag"];
-        send("search", fixture.search_latest_page2_with_post, { post: { ...post, page: 1 } });
+        send("search", { code: 999 }, { post: { ...post, filters: [{ tags: ["other_tag"] }] } });
         send("search", fixture.search_latest_page2_with_post, { post });
+        send("search", fixture.search_latest_page2_with_post, { post: { ...post, page: 1 } });
       },
       async wheel() {
         action("wheel");
-        if (!options.stall) send("search", fixture.search_page2, { post: { page: 2 } });
+        if (!options.stall) send("search", fixture.search_page2, { post: { keyword: input.query, page: 2 } });
       },
     },
   };
@@ -87,9 +95,13 @@ async function run(input, options = {}) {
     assert.equal(path, "/explore/" + read.id);
     assert.equal(query.xsec_token, read.token);
     assert.equal(query.xsec_source, "pc_search");
-    send("comments", fixture.comments_page2_empty, { query: "?note_id=other" });
     send("comments", fixture.comments_page1, { query: `?note_id=${read.id}&cursor=` });
-    send("feed", fixture.feed_image_note);
+    send("comments", { code: 999 }, { query: "?note_id=other" });
+    oldFeed();
+    targetFeed = () => {
+      send("feed", fixture.feed_image_note);
+      send("feed", fixture.feed_video_note);
+    };
   } };
   const document = {
     querySelectorAll(selector) {
@@ -110,7 +122,7 @@ async function run(input, options = {}) {
     },
   };
   await runInNewContext(`(async () => { ${script} })()`, {
-    INPUT: { ...input, pace_ms: 2000, refusals: [403, 429, 461, 471] }, URL, Buffer, document, location,
+    INPUT: { ...input, pace_ms: 2000, stop_codes: [-100, 300011, 300012], refusals: [403, 429, 461, 471] }, URL, Buffer, document, location,
     Date: { now: () => now }, setTimeout: (resolve, ms) => { now += ms; resolve(); },
     performance: { getEntriesByType: () => [{ responseStatus: options.pageStatus || 200 }] },
     taskSpace: async () => ({ page: () => page, finish({ keep }) { assert.equal(keep.length, 0); closed = true; } }),
@@ -130,7 +142,7 @@ test("check reports only login state, ignoring unreadable preflights and other d
 });
 
 test("search waits for both pages before scrolling, with two scrolls at most", async () => {
-  const auto = await run(search);
+  const auto = await run({ ...search, query: " claude code " });
   assert.deepEqual(auto.actions, ["load", "type"]);
   assert.deepEqual(auto.out.search.map(a => a.body), [fixture.search_page1, fixture.search_page2]);
   assert.deepEqual((await run(search, { wheel: true })).actions, ["load", "type", "wheel"]);
