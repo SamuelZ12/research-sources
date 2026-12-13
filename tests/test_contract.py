@@ -146,6 +146,7 @@ LIMIT_COUNTS_PART = {
     ("x", "timeline"): "posts after the account item",
     ("appstore", "read"): "reviews after the app item",
     ("reddit", "search"): "posts; --with-comments adds comments",
+    ("reddit", "top"): "posts, read in Ego like search; test_reddit.py covers --limit",
     ("tiktok", "search"): "videos after ads and --since drops, read in Ego; test_tiktok.py covers --limit",
 }
 NO_FIXTURE = {

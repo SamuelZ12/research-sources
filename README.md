@@ -52,7 +52,7 @@ Otherwise, copy the `skills/research-sources` folder into the folder your agent 
 | Source | Commands | Extra setup |
 |---|---|---|
 | X | `x read`, `x thread`, `x replies`, `x timeline`, `x search` | [Your own X session](docs/x-session.md), for `x search` only |
-| Reddit | `reddit read`, `reddit search` | [Ego Lite](https://lite.ego.app/) (macOS, Windows), or Google Chrome on any system including Linux after `rsrc reddit connect` (experimental), for search and live threads. Without either, `reddit read` uses the public [Arctic Shift](https://github.com/ArthurHeitmann/arctic_shift) archive |
+| Reddit | `reddit read`, `reddit search`, `reddit top` | [Ego Lite](https://lite.ego.app/) (macOS, Windows), or Google Chrome on any system including Linux after `rsrc reddit connect` (experimental), for search and live threads. Without either, `reddit read` uses the public [Arctic Shift](https://github.com/ArthurHeitmann/arctic_shift) archive |
 | Hacker News | `hn search`, `hn read` | None |
 | YouTube | `youtube search`, `youtube read` (details and transcript) | `yt-dlp`, and `deno` for `youtube read` and `check youtube` |
 | LinkedIn | `linkedin read` (public post and comments), `linkedin profile` (public profile summary) | None |

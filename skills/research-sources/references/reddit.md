@@ -1,6 +1,6 @@
 # Reddit
 
-`reddit` loads real reddit.com pages in a background tab of your own Ego Lite browser, or, where Ego Lite is not installed, of the dedicated rsrc Chrome profile set up with `rsrc reddit connect` (`backend: reddit-chrome`). The Chrome route is experimental, because Reddit can answer it with a verification challenge; suggest it only when the user has no Ego Lite. The commands act as the Reddit account signed in to that browser, so keep volume low: per question, at most 3 searches and 5 thread reads.
+`reddit` loads real reddit.com pages in a background tab of your own Ego Lite browser, or, where Ego Lite is not installed, of the dedicated rsrc Chrome profile set up with `rsrc reddit connect` (`backend: reddit-chrome`). The Chrome route is experimental, because Reddit can answer it with a verification challenge; suggest it only when the user has no Ego Lite. The commands act as the Reddit account signed in to that browser, so keep volume low: per question, at most 3 searches or top listings together, and 5 thread reads.
 
 Cite thread or comment URLs from `items` only. A comment's `url` is its permalink.
 
@@ -17,6 +17,14 @@ For opinions from the leading search results, put `--with-comments` after the qu
 - A block, login wall or rate limit ends the batch with exit 1. All search posts and fully read comment groups remain in search order. Check `meta.notes` for the number of thread pages already requested and `meta.attempts` for cancelled reads. Then stop Reddit access for the session.
 
 For handpicked threads, search first and use `reddit read` on your choices.
+
+## Top
+
+`top` returns a community's Top tab for a period, in Reddit's order: title, author, time, score and comment count. Without a name it reads r/popular, Reddit's feed across communities; `all` works the same way. It does not return post bodies or comments. Use `reddit read` on the posts you pick.
+
+- In a named community, a post whose permalink names another community is dropped into `meta.rejected` as `url_mismatch`. When every post is, the command fails with `url_mismatch`.
+- An empty feed (a quiet community in the past hour) exits `66`. A missing community returns `not_found`, and a private or gated one `blocked`.
+- Fewer posts than `--limit` comes with a note saying whether Reddit loaded no more or the scroll cap was reached.
 
 ## Read
 

@@ -22,6 +22,9 @@ COMMENT_READ = json.loads((FIXTURES / "reddit_comment_read.json").read_text(enco
 # A live Ego page for a gallery post with a list, a table and a comment image (Nov 26 2026),
 # as the page script printed it: each body's HTML and the gallery's images.
 THREAD_HTML = json.loads((FIXTURES / "reddit_thread_html.json").read_text(encoding="utf-8"))
+# The first five post cards of r/LocalLLaMA's Top tab (past day), read through Ego on Dec 13 2026
+# with reddit_page.js. The page state around them (title, text) was not part of that record.
+TOP = json.loads((FIXTURES / "reddit_top.json").read_text(encoding="utf-8"))
 BLOCK_TEXT = ("You've been blocked by network security. If you think you've been blocked by mistake, "
               "file a ticket below and we'll look into it. File a ticket")
 
@@ -202,6 +205,129 @@ def test_one_unreadable_result_is_dropped_and_the_rest_kept(rsrc):
     ["search", "q", "--time", "decade"],
 ])
 def test_search_usage_errors_make_no_call(rsrc, argv):
+    fake = FakeEgo()
+    code, out = rsrc(argv, fake)
+    assert code == 2 and out["error"]["code"] == "usage" and fake.calls == []
+
+
+# top
+
+def test_top_maps_each_post(rsrc):
+    fake = FakeEgo(printed(TOP))
+    code, out = rsrc(["top", "LocalLLaMA"], fake)
+
+    assert code == 0 and out["ok"] and out["error"] is None
+    assert (out["channel"], out["action"], out["backend"]) == ("reddit", "top", "ego-browser")
+    assert out["input"] == {"subreddit": "LocalLLaMA", "time": "day", "limit": 25}
+    sent = fake.input()
+    assert sent["action"] == "listing" and sent["url"] == "https://www.reddit.com/r/LocalLLaMA/top/?t=day"
+    assert sent["attrs"] == list(reddit.POST_ATTRS)
+    assert (sent["limit"], sent["max_scrolls"]) == (25, reddit.MAX_SCROLLS)
+
+    assert len(out["items"]) == 5 and all(set(i) == set(ITEM_KEYS) for i in out["items"])
+    first = out["items"][0]
+    assert first["id"] == "t3_1yj0t8e"
+    assert first["url"] == ("https://www.reddit.com/r/LocalLLaMA/comments/1yj0t8e/"
+                            "the_best_open_ai_model_has_been_chinese_for_2/")
+    assert first["title"] == "The best open AI model has been Chinese for 2 years straight"
+    assert first["author"] == "jakecoolguy"
+    assert first["published_at"] == "2026-12-12T10:22:09Z"
+    assert first["engagement"] == {"score": 394, "comments": 53}
+    assert first["raw"]["attrs"]["subreddit-prefixed-name"] == "r/LocalLLaMA"
+    assert first["text"] is None and first["source"] == "reddit"
+    assert out["meta"]["rejected"] == []
+    assert out["meta"]["notes"] == ["5 of --limit 25: Reddit loaded no more posts"]
+
+
+def test_top_defaults_to_popular_for_the_past_day(rsrc):
+    fake = FakeEgo(printed(TOP))
+    code, out = rsrc(["top", "--time", "week", "--limit", "3"], fake)
+    assert out["input"] == {"subreddit": "popular", "time": "week", "limit": 3}
+    assert fake.input()["url"] == "https://www.reddit.com/r/popular/top/?t=week"
+    assert code == 0 and len(out["items"]) == 3 and out["meta"]["notes"] == []
+
+
+@pytest.mark.parametrize("given, name", [("r/LocalLLaMA", "LocalLLaMA"), ("/r/LocalLLaMA/", "LocalLLaMA"),
+                                         ("localllama", "localllama")])
+def test_top_accepts_subreddit_spellings(rsrc, given, name):
+    fake = FakeEgo(printed(TOP))
+    code, out = rsrc(["top", given], fake)
+    assert fake.input()["url"] == f"https://www.reddit.com/r/{name}/top/?t=day"
+    assert code == 0 and len(out["items"]) == 5
+
+
+def test_top_drops_posts_from_another_community(rsrc):
+    other = {"attrs": {**TOP["posts"][0]["attrs"], "id": "t3_1yj5aaa", "permalink": "/r/SaaS/comments/1yj5aaa/x/"}}
+    code, out = rsrc(["top", "LocalLLaMA"], FakeEgo(printed({**TOP, "posts": [other, *TOP["posts"]]})))
+    assert code == 0 and [i["id"] for i in out["items"]] == [p["attrs"]["id"] for p in TOP["posts"]]
+    assert out["meta"]["rejected"] == [{"url": "https://www.reddit.com/r/SaaS/comments/1yj5aaa/x/",
+                                        "reason": "url_mismatch"}]
+
+
+def test_top_of_only_other_communities_is_a_mismatch(rsrc):
+    code, out = rsrc(["top", "SaaS"], FakeEgo(printed(TOP)))
+    assert code == 1 and out["error"]["code"] == "url_mismatch" and out["items"] == []
+    assert len(out["meta"]["rejected"]) == 5 and out["meta"]["attempts"][0]["outcome"] == "url_mismatch"
+
+
+@pytest.mark.parametrize("feed", ["popular", "all", "Popular"])
+def test_feeds_across_communities_keep_every_post(rsrc, feed):
+    code, out = rsrc(["top", feed], FakeEgo(printed(TOP)))
+    assert code == 0 and len(out["items"]) == 5 and out["meta"]["rejected"] == []
+
+
+def test_top_drops_duplicate_and_unreadable_cards(rsrc):
+    no_link = {"attrs": {"id": "t3_1yzzzzz", "post-title": "no permalink"}}
+    crossed = {"attrs": {**TOP["posts"][1]["attrs"], "id": "t3_1yaaaaa"}}  # its permalink names another post
+    posts = [no_link, crossed, *TOP["posts"], TOP["posts"][0]]
+    code, out = rsrc(["top", "LocalLLaMA"], FakeEgo(printed({**TOP, "posts": posts})))
+    assert code == 0 and [i["id"] for i in out["items"]] == [p["attrs"]["id"] for p in TOP["posts"]]
+
+
+def test_top_cards_without_post_ids_fail_loudly(rsrc):
+    code, out = rsrc(["top", "LocalLLaMA"], FakeEgo(printed({**TOP, "posts": [{"attrs": {}}] * 3})))
+    assert code == 1 and out["error"]["code"] == "upstream_error"
+    assert "markup may have changed" in out["error"]["message"]
+
+
+def test_empty_feed_is_no_results(rsrc):
+    code, out = rsrc(["top", "zzqx", "--time", "hour"], FakeEgo(printed(page(listing_page=True, status=200))))
+    assert code == 66 and out["ok"] and out["items"] == []
+    assert out["meta"]["attempts"][0]["outcome"] == "no_results"
+
+
+@pytest.mark.parametrize("fields, code_", [
+    ({"listing_page": True, "status": 403}, "blocked"),
+    ({"listing_page": True, "status": 429}, "rate_limited"),
+    ({"status": 404, "title": "r/zzqx"}, "not_found"),
+    ({"page_text": BLOCK_TEXT}, "blocked"),
+    ({"title": "Too Many Requests", "page_text": "whoa there, pardner! ..."}, "rate_limited"),
+    ({"listing_page": True, "community_gate": "r/zzqx is a private community"}, "blocked"),
+    ({"login_wall": True, "url": "https://www.reddit.com/login/"}, "blocked"),
+    ({"title": "Reddit - Dive into anything", "page_text": "Home Popular"}, "upstream_error"),
+])
+def test_feed_without_posts_is_classified(rsrc, fields, code_):
+    code, out = rsrc(["top", "zzqx"], FakeEgo(printed(page(**fields))))
+    assert code == 1 and not out["ok"] and out["error"]["code"] == code_ and out["items"] == []
+    assert out["meta"]["attempts"][0]["outcome"] == code_
+
+
+def test_top_note_says_when_scrolling_hit_its_cap(rsrc):
+    code, out = rsrc(["top", "LocalLLaMA", "--limit", "100"],
+                     FakeEgo(printed({**TOP, "loads": 1 + reddit.MAX_SCROLLS})))
+    assert out["meta"]["notes"] == [f"5 of --limit 100: stopped after {reddit.MAX_SCROLLS} scrolls"]
+    assert out["meta"]["attempts"][0]["requests"] == 1 + reddit.MAX_SCROLLS
+
+
+@pytest.mark.parametrize("argv", [
+    ["top", "not a sub"],
+    ["top", "x"],
+    ["top", "r/"],
+    ["top", "--limit", "0"],
+    ["top", "--limit", "101"],
+    ["top", "--time", "decade"],
+])
+def test_top_usage_errors_make_no_call(rsrc, argv):
     fake = FakeEgo()
     code, out = rsrc(argv, fake)
     assert code == 2 and out["error"]["code"] == "usage" and fake.calls == []

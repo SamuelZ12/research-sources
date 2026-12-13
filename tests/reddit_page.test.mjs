@@ -333,3 +333,60 @@ test("cleanup finishes only the command's own space and never opens one", async 
     { opened: ["s-agent"], finished: [["s-agent", { keep: [] }]] });
   assert.deepEqual(await abandon([users, other]), { opened: [], finished: [] });
 });
+
+function listingReplay(feed, extra = {}) {
+  const card = (n) => {
+    const attributes = { id: `t3_${n}`, permalink: `/r/x/comments/${n}/t/`, score: String(n), "user-id": "t2_viewer" };
+    return { hasAttribute: (name) => name in attributes, getAttribute: (name) => attributes[name] ?? null };
+  };
+  let cards = feed.map(card);
+  const document = {
+    title: "r/x", body: { innerText: "", scrollHeight: 100 },
+    querySelector: (selector) => {
+      if (selector === "shreddit-feed") return {};
+      if (selector === "shreddit-feed shreddit-post") return cards[0] || null;
+      return extra[selector] || null;
+    },
+    querySelectorAll: (selector) => selector === "shreddit-feed shreddit-post" ? cards : [],
+  };
+  // Each scroll to the bottom renders two more cards, as Reddit's feed does when it loads a page.
+  const window = { scrollTo() { cards = [...cards, card(cards.length + 1), card(cards.length + 2)]; } };
+  const page = {
+    async goto() {},
+    async evaluate(fn, arg) { return fn(arg); },
+    async waitForFunction(fn, arg) { return fn(arg); },
+  };
+  return { document, window, page };
+}
+
+async function runListing(replay, input) {
+  let printed;
+  await runInNewContext(`(async () => { ${source} })()`, {
+    document: replay.document, window: replay.window,
+    location: { href: "https://www.reddit.com/r/x/top/?t=day", pathname: "/r/x/top/" },
+    performance: { getEntriesByType: () => [{ responseStatus: 200 }] },
+    INPUT: { action: "listing", url: "https://www.reddit.com/r/x/top/?t=day", max_scrolls: 4,
+             attrs: ["id", "permalink", "score"], ...input },
+    console: { log(line) { printed = line; } },
+    taskSpace: () => ({ page: () => replay.page, async finish() {} }),
+  });
+  return JSON.parse(printed.slice("RSRC_REDDIT ".length));
+}
+
+test("a listing reads only the asked attributes of the feed's cards and scrolls until the limit", async () => {
+  const out = await runListing(listingReplay([1, 2]), { limit: 5 });
+  assert.equal(out.posts.length, 6);
+  assert.deepEqual(out.posts[0], { attrs: { id: "t3_1", permalink: "/r/x/comments/1/t/", score: "1" } });
+  assert.equal(out.loads, 3);
+  assert.equal(out.listing_page, true);
+  assert.equal(out.search_page, false);
+  assert.equal(out.community_gate, undefined);
+});
+
+test("an empty feed reports the community gate that replaced it and never scrolls", async () => {
+  const gate = { textContent: " r/x is a private community " };
+  const out = await runListing(listingReplay([], { 'guard-community-modal [slot="title"]': gate }), { limit: 5 });
+  assert.deepEqual(out.posts, []);
+  assert.equal(out.loads, 1);
+  assert.equal(out.community_gate, "r/x is a private community");
+});

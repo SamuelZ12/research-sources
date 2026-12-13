@@ -1,4 +1,4 @@
-"""`rsrc reddit`: search and threads, read from real pages in a background Ego tab.
+"""`rsrc reddit`: search, top listings and threads, read from real pages in a background Ego tab.
 
 Reddit blocks every non-browser client, with or without a login cookie (and in-page `fetch()`
 of its JSON and fragment endpoints), with "You've been blocked by network security" (tested
@@ -50,6 +50,8 @@ SEARCH_SORTS = ("relevance", "hot", "top", "new", "comments")
 READ_SORTS = ("top", "best", "new", "controversial", "old", "qa")
 MAX_LIMIT = 100
 MAX_COMMENTS = 200
+# Feeds that gather every community, so their posts are not checked against the name.
+FEEDS = ("popular", "all")
 
 # Read by name so the viewer's own fields (user-id, user-logged-in) never reach the output.
 POST_ATTRS = ("id", "permalink", "post-title", "author", "created-timestamp", "score", "comment-count",
@@ -74,7 +76,7 @@ _COMMENT_TOMBSTONE = re.compile(
 
 
 def register(subparsers) -> None:
-    parser = subparsers.add_parser("reddit", help="Reddit search and threads",
+    parser = subparsers.add_parser("reddit", help="Reddit search, top posts and threads",
                                    description="Uses Ego Lite or Google Chrome (rsrc reddit connect, experimental) for search and live reads, "
                                                "or Arctic Shift for archived reads.")
     actions = parser.add_subparsers(dest="action", metavar="ACTION", required=True)
@@ -94,6 +96,15 @@ def register(subparsers) -> None:
     search.add_argument("--backend", choices=LIVE_BACKENDS,
                         help="default: Ego Lite when installed, otherwise Chrome after rsrc reddit connect")
     search.set_defaults(run=run_search, action="search")
+
+    top = actions.add_parser("top", help="a community's top posts, as its Top tab ranks them")
+    top.add_argument("subreddit", nargs="?", default="popular",
+                     help="name without r/ (default popular, Reddit's feed across communities)")
+    top.add_argument("--time", choices=TIMES, default="day", help="time range (default day)")
+    top.add_argument("--limit", type=int, default=25, help=f"posts, 1-{MAX_LIMIT} (default 25)")
+    top.add_argument("--backend", choices=LIVE_BACKENDS,
+                     help="default: Ego Lite when installed, otherwise Chrome after rsrc reddit connect")
+    top.set_defaults(run=run_top, action="top")
 
     read = actions.add_parser("read", help="one thread: the post and its top comments")
     read.add_argument("post", help="post or comment URL, share link, redd.it link, t3_ID or ID")
@@ -153,7 +164,7 @@ def run_search(args, ctx) -> dict:
         return env.usage(CHANNEL, "search", "QUERY must not be empty")
     if not 1 <= args.limit <= MAX_LIMIT:
         return env.usage(CHANNEL, "search", f"--limit must be between 1 and {MAX_LIMIT}, got {args.limit}")
-    subreddit = (args.subreddit or "").strip().strip("/").removeprefix("r/").removeprefix("R/") or None
+    subreddit = subreddit_name(args.subreddit) or None
     if subreddit and not _SUBREDDIT.match(subreddit):
         return env.usage(CHANNEL, "search", f"--subreddit {args.subreddit!r} is not a subreddit name")
     url = search_url(args.query, subreddit, args.time, args.sort)
@@ -200,6 +211,62 @@ def run_search(args, ctx) -> dict:
     if comment_threads:
         return with_comments(ctx, input_, items, meta, comment_threads, backend)
     return env.envelope(CHANNEL, "search", input_, backend, items, meta=meta)
+
+
+def run_top(args, ctx) -> dict:
+    backend = args.backend or live_backend(ctx) or BACKEND
+    input_ = {"subreddit": args.subreddit, "time": args.time, "limit": args.limit}
+    if not 1 <= args.limit <= MAX_LIMIT:
+        return env.usage(CHANNEL, "top", f"--limit must be between 1 and {MAX_LIMIT}, got {args.limit}")
+    subreddit = subreddit_name(args.subreddit)
+    if not _SUBREDDIT.match(subreddit):
+        return env.usage(CHANNEL, "top", f"{args.subreddit!r} is not a subreddit name")
+    page, failure, attempt = _load(ctx, {"action": "listing", "url": top_url(subreddit, args.time),
+                                         "limit": args.limit, "max_scrolls": MAX_SCROLLS,
+                                         "attrs": POST_ATTRS}, backend)
+    meta = {"attempts": [attempt]}
+    if failure:
+        return env.envelope(CHANNEL, "top", input_, backend, meta=meta, error=env.error(*failure))
+    records = page.get("posts") or []
+    if not records:
+        failure = access_failure(page)
+        if not failure and page.get("status") == 404:
+            failure = "not_found", f"no such community: r/{subreddit}"
+        # An empty feed is a real answer (a quiet community in the past hour); anything else fails.
+        if not failure and page.get("listing_page") and not page.get("community_gate") \
+                and not page.get("login_wall"):
+            attempt["outcome"] = "no_results"
+            return env.envelope(CHANNEL, "top", input_, backend, meta=meta)
+        code, message = failure or page_failure(page, "top")
+        attempt["outcome"] = code
+        return env.envelope(CHANNEL, "top", input_, backend, meta=meta, error=env.error(code, message))
+    community = None if subreddit.lower() in FEEDS else f"/r/{subreddit.lower()}/"
+    items, seen, rejected = [], set(), []
+    for record in records:
+        item = post_item(record)
+        link = _POST_URL.match(item["url"] or "")
+        # A card whose permalink does not name its own post is unreadable, not evidence.
+        if not link or "t3_" + link[1].lower() != item["id"] or item["id"] in seen:
+            continue
+        seen.add(item["id"])
+        if community and not urlsplit(item["url"]).path.lower().startswith(community):
+            rejected.append({"url": item["url"], "reason": "url_mismatch"})
+            continue
+        items.append(item)
+    meta["rejected"] = rejected
+    if not items:
+        if rejected:
+            code, message = "url_mismatch", f"asked for r/{subreddit}, the page showed other communities' posts"
+        else:
+            code, message = page_failure(page, "top")
+        attempt["outcome"] = code
+        return env.envelope(CHANNEL, "top", input_, backend, meta=meta, error=env.error(code, message))
+    items = items[:args.limit]
+    if len(items) < args.limit:
+        why = (f"stopped after {MAX_SCROLLS} scrolls" if page.get("loads", 0) > MAX_SCROLLS
+               else "Reddit loaded no more posts")
+        meta["notes"] = [f"{len(items)} of --limit {args.limit}: {why}"]
+    return env.envelope(CHANNEL, "top", input_, backend, items, meta=meta)
 
 
 def with_comments(ctx, input_, posts, meta, count, backend=BACKEND):
@@ -451,6 +518,15 @@ def search_url(query, subreddit, time_range, sort) -> str:
     return f"{BASE}/search/?{urlencode(params)}"
 
 
+def top_url(subreddit, time_range) -> str:
+    return f"{BASE}/r/{quote(subreddit)}/top/?{urlencode({'t': time_range})}"
+
+
+def subreddit_name(value) -> str:
+    """`r/Name`, `/r/Name/` or `Name` as `Name`; empty when nothing is left."""
+    return (value or "").strip().strip("/").removeprefix("r/").removeprefix("R/")
+
+
 def parse_post(value: str) -> tuple[str, str | None] | None:
     value = value.strip()
     post = _POST_URL.match(value)
@@ -557,7 +633,8 @@ def _load_chrome(ctx, input_: dict) -> tuple[dict | None, tuple[str, str] | None
         return None, (e.code, str(e)), env.attempt(CHROME_BACKEND, e.code, ms=env.elapsed_ms(started))
     ms = env.elapsed_ms(started)
     if input_["action"] != "batch" and not page.get("posts") and not page.get("post") and \
-            not page.get("search_page") and checks.is_block_page(page.get("title"), page.get("page_text")):
+            not page.get("search_page") and not page.get("listing_page") and \
+            checks.is_block_page(page.get("title"), page.get("page_text")):
         message = (f"Reddit showed a human check or block page at {page.get('url') or 'the page'}. "
                    "If it is a check, open it in the rsrc Chrome profile (rsrc reddit connect opens that "
                    "window), complete the check, then rerun once.")
@@ -626,9 +703,9 @@ def page_failure(page: dict, action: str) -> tuple[str, str]:
         return "blocked", f"Reddit blocked access at {where}"
     if any(marker in haystack for marker in RATE_MARKERS):
         return "rate_limited", f"Reddit rate-limited the session at {where}; stop and retry later"
-    if action == "read" and page.get("community_gate"):
+    if action in ("read", "top") and page.get("community_gate"):
         return "blocked", f"Reddit restricted access at {where}: {page['community_gate']}"
-    if action == "read" and page.get("login_wall"):
+    if action in ("read", "top") and page.get("login_wall"):
         return "blocked", f"Reddit requires login at {where}"
     if checks.is_block_page(title, text):
         return "blocked", f"Reddit showed a block or login page at {where}"

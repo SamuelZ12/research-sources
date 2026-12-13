@@ -7,7 +7,7 @@ This page has the full command syntax, what each source needs, and what each sou
 | Channel | Commands |
 |---|---|
 | X | `rsrc x connect [--cdp ENDPOINT]`, `rsrc x search QUERY [--since YYYY-MM-DD] [--limit N] [--backend BACKEND]`, `rsrc x read URL_OR_ID [URL_OR_ID …]`, `rsrc x thread URL_OR_ID`, `rsrc x replies URL_OR_ID`, `rsrc x timeline HANDLE_OR_URL [--backend BACKEND] [--max-requests N]` (profile and newest posts) |
-| Reddit | `rsrc reddit search QUERY [--with-comments [N]]`, `rsrc reddit read URL_OR_ID [--backend ego-browser\|arctic-shift]` |
+| Reddit | `rsrc reddit search QUERY [--with-comments [N]]`, `rsrc reddit top [SUBREDDIT] [--time day]` (a community's Top tab, default r/popular), `rsrc reddit read URL_OR_ID [--backend ego-browser\|arctic-shift]` |
 | Hacker News | `rsrc hn search QUERY`, `rsrc hn read URL_OR_ID [--comments N]` (up to 1000 comments) |
 | YouTube | `rsrc youtube search QUERY`, `rsrc youtube read URL_OR_ID` (details and transcript) |
 | App Store | `rsrc appstore search NAME [--country CC]`, `rsrc appstore read ID_OR_URL_OR_NAME [--country CC] [--sort helpful] [--limit N] [--max-requests N]` |
@@ -56,6 +56,8 @@ Reddit uses your Reddit account when Ego Lite is signed in. Keep account volume 
 A share link costs one plain HTTP request to reddit.com outside the browser, without cookies.
 
 Reddit returns `not_found` for a missing thread and `blocked` for a private or banned community or a login wall. A removed post may still return its record and a removal notice in `meta.notes`.
+
+`rsrc reddit top` loads a community's Top tab (`/r/SUBREDDIT/top/?t=TIME`, default r/popular for the past day) and scrolls it, up to four times, until it has `--limit` posts. It returns each post's title, author, time, score and comment count, without bodies. In a named community, posts whose permalink names another community go to `meta.rejected`.
 
 Add `--with-comments` after a search query for up to three readable top-level comments in Reddit's Best order on each of the first three threads. Pinned comments are skipped there and reported in `meta.notes`; `reddit read` keeps them with `raw.pinned: true`. Pass `--with-comments 5` for five threads, the maximum. The selected threads load concurrently in one Ego task space, one extra page load each. For short groups, `meta.notes` distinguishes a complete thread from a 15-second wait that expired.
 
