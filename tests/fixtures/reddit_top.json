@@ -1,0 +1,103 @@
+{
+ "loads": 1,
+ "url": "https://www.reddit.com/r/LocalLLaMA/top/?t=day",
+ "title": "r/LocalLLaMA",
+ "page_text": "",
+ "status": 200,
+ "search_page": false,
+ "listing_page": true,
+ "posts": [
+  {
+   "attrs": {
+    "id": "t3_1yj0t8e",
+    "permalink": "/r/LocalLLaMA/comments/1yj0t8e/the_best_open_ai_model_has_been_chinese_for_2/",
+    "post-title": "The best open AI model has been Chinese for 2 years straight",
+    "author": "jakecoolguy",
+    "created-timestamp": "2026-12-12T10:22:09.182000+0000",
+    "score": "394",
+    "comment-count": "53",
+    "subreddit-prefixed-name": "r/LocalLLaMA",
+    "post-type": "video",
+    "domain": "v.redd.it",
+    "content-href": "https://v.redd.it/8dt8ypycu37i1",
+    "upvote-ratio": "0.9518348623853211",
+    "item-state": "UNMODERATED",
+    "post-language": "en"
+   }
+  },
+  {
+   "attrs": {
+    "id": "t3_1yja32n",
+    "permalink": "/r/LocalLLaMA/comments/1yja32n/someone_finally_figured_out_how_to_make_nvlink/",
+    "post-title": "Someone finally figured out how to make NVLINK bridges. Heck yeah.",
+    "author": "export_tank_harmful",
+    "created-timestamp": "2026-12-12T18:16:38.290000+0000",
+    "score": "251",
+    "comment-count": "61",
+    "subreddit-prefixed-name": "r/LocalLLaMA",
+    "post-type": "link",
+    "domain": "youtube.com",
+    "content-href": "https://www.youtube.com/watch?v=FoSIZ9z7I1A",
+    "upvote-ratio": "0.9597069597069597",
+    "item-state": "UNMODERATED",
+    "post-language": "en"
+   }
+  },
+  {
+   "attrs": {
+    "id": "t3_1yj6e78",
+    "permalink": "/r/LocalLLaMA/comments/1yj6e78/swift_qwen_4_35b_bartowski/",
+    "post-title": "Swift Qwen 4 35B Bartowski",
+    "author": "Secure_Recording_472",
+    "created-timestamp": "2026-12-12T15:31:29.978000+0000",
+    "score": "163",
+    "comment-count": "32",
+    "subreddit-prefixed-name": "r/LocalLLaMA",
+    "post-type": "link",
+    "domain": "huggingface.co",
+    "content-href": "https://huggingface.co/bartowski/ukisai_Swift-Qwen4-35B-A3B-GGUF",
+    "upvote-ratio": "0.96045197740113",
+    "item-state": "UNMODERATED",
+    "post-language": "und"
+   }
+  },
+  {
+   "attrs": {
+    "id": "t3_1yjjyew",
+    "permalink": "/r/LocalLLaMA/comments/1yjjyew/if_you_needed_any_more_reason_to_not_use_ollama/",
+    "post-title": "If you needed any more reason to not use Ollama",
+    "author": "rm-rf-rm",
+    "created-timestamp": "2026-12-13T02:19:40.206000+0000",
+    "score": "117",
+    "comment-count": "41",
+    "subreddit-prefixed-name": "r/LocalLLaMA",
+    "post-type": "image",
+    "domain": "media.redd.it",
+    "content-href": "https://media.redd.it/v1/035DjKoYOxhU5MfCSx3NA8.jpg?v=M",
+    "upvote-ratio": "0.927007299270073",
+    "item-state": "UNMODERATED",
+    "post-language": "en"
+   }
+  },
+  {
+   "attrs": {
+    "id": "t3_1yj4pya",
+    "permalink": "/r/LocalLLaMA/comments/1yj4pya/cloudflareclef2/",
+    "post-title": "Cloudflare/clef-2",
+    "author": "Eot27",
+    "created-timestamp": "2026-12-12T14:12:38.441000+0000",
+    "score": "108",
+    "comment-count": "25",
+    "subreddit-prefixed-name": "r/LocalLLaMA",
+    "post-type": "link",
+    "domain": "huggingface.co",
+    "content-href": "https://huggingface.co/Cloudflare/clef-2",
+    "upvote-ratio": "0.95",
+    "item-state": "UNMODERATED",
+    "post-language": "und"
+   }
+  }
+ ],
+ "post": null,
+ "comments": []
+}

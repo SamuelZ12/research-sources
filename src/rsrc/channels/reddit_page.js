@@ -1,5 +1,5 @@
 // Run by `ego-browser nodejs -e` with `const INPUT = {...};` prepended by rsrc.channels.reddit.
-// INPUT: {action: "search"|"read", url, space, limit, max_scrolls, comments}.
+// INPUT: {action: "search"|"read"|"listing", url, space, limit, max_scrolls, comments, attrs}.
 // Loads one Reddit page in its own task space, copies fields out of the DOM, closes the space,
 // and prints one `RSRC_REDDIT <json>` line. All interpretation happens in Python.
 
@@ -24,6 +24,24 @@ function readSearch() {
     return { context, snippet, href: title ? title.getAttribute("href") : null,
              ts: time ? time.getAttribute("ts") : null, counts };
   });
+}
+
+function readListing(attrs) {
+  // A community feed (r/<sub>/top/) shows each post as a shreddit-post card. Only the feed's own
+  // cards, and only the attributes asked for: the page also carries the viewer's (user-id).
+  const pick = (node, names) => Object.fromEntries(
+    names.filter((n) => node.hasAttribute(n)).map((n) => [n, node.getAttribute(n)]));
+  return [...document.querySelectorAll("shreddit-feed shreddit-post")].map((post) => ({ attrs: pick(post, attrs) }));
+}
+
+function readGate() {
+  // What stands in for an empty feed: a community gate or a login wall (readThread checks the same).
+  const communityGate = document.querySelector('guard-community-modal [slot="title"]');
+  if (communityGate) return { community_gate: communityGate.textContent.trim() };
+  if (/^\/login\/?$/.test(location.pathname) && document.querySelector('form[action$="/account/login"]')) {
+    return { login_wall: true };
+  }
+  return {};
 }
 
 function threadReady(comment) {
@@ -60,6 +78,7 @@ function pageState() {
     page_text: (document.body?.innerText || "").slice(0, 2000),
     status: performance.getEntriesByType("navigation")[0]?.responseStatus,
     search_page: !!document.querySelector("search-results-page-tabs"),
+    listing_page: !!document.querySelector("shreddit-feed"),
   };
 }
 
@@ -143,6 +162,7 @@ function readThread(attrs) {
 }
 
 const UNIT = '[data-testid="sdui-post-unit"]';
+const FEED_POST = "shreddit-feed shreddit-post";
 async function loadPage(task) {
   let paginationStatus;
   const out = { loads: 0, url: null, title: null, page_text: null, search_page: false,
@@ -181,6 +201,22 @@ async function loadPage(task) {
       if (out.posts.length <= before) break;
       out.loads += 1;
     }
+  } else if (!denied && INPUT.action === "listing") {
+    await page.waitForFunction((selector) => !!document.querySelector(selector), FEED_POST,
+                               { timeout: 15000 }).catch(() => {});
+    out.posts = await page.evaluate(readListing, INPUT.attrs);
+    // A feed renders its first posts and loads more only as the page scrolls.
+    for (let i = 0; i < INPUT.max_scrolls && out.posts.length < INPUT.limit; i++) {
+      const before = out.posts.length;
+      if (!before) break;
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await page.waitForFunction((n) => document.querySelectorAll("shreddit-feed shreddit-post").length > n,
+                                 before, { timeout: 8000 }).catch(() => {});
+      out.posts = await page.evaluate(readListing, INPUT.attrs);
+      if (out.posts.length <= before) break;
+      out.loads += 1;
+    }
+    if (!out.posts.length) Object.assign(out, await page.evaluate(readGate));
   } else if (!denied) {
     await page.waitForFunction(threadReady, INPUT.comment, { timeout: 15000 }).catch((error) => {
       // Only a timeout says the linked comment is absent. Any other failure says nothing about it.

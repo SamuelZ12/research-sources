@@ -20,6 +20,7 @@ PAGE_SCRIPT = Path(__file__).with_name("reddit_page.js")
 BACKEND = "reddit-chrome"
 LOGIN_URL = "https://www.reddit.com/login/"
 UNIT = '[data-testid="sdui-post-unit"]'
+FEED_POST = "shreddit-feed shreddit-post"
 NAVIGATE_TIMEOUT = 30
 RENDER_TIMEOUT = 15
 SCROLL_TIMEOUT = 8
@@ -67,7 +68,7 @@ def open_tab(environ, notes):
 
 
 def load(environ, input_, notes, sleep=time.sleep, clock=time.monotonic) -> dict:
-    """Run one `search`, `read` or `batch` request; Failure on a browser or connection error."""
+    """Run one `search`, `listing`, `read` or `batch` request; Failure on a browser or connection error."""
     tab = open_tab(environ, notes)
     try:
         if input_["action"] == "batch":
@@ -169,6 +170,28 @@ def page(tab, input_, sleep, clock) -> dict:
             if len(out["posts"]) <= before:
                 break
             out["loads"] += 1
+    elif not denied and input_["action"] == "listing":
+        wait(tab, f"!!document.querySelector({json.dumps(FEED_POST)})", RENDER_TIMEOUT, sleep, clock)
+        out["posts"] = tab.evaluate(call("readListing", input_["attrs"]))
+        # A feed renders its first posts and loads more only as the page scrolls.
+        for _ in range(input_["max_scrolls"]):
+            before = len(out["posts"])
+            if before >= input_["limit"] or not before:
+                break
+            tab.evaluate("window.scrollTo(0, document.body.scrollHeight), true")
+            wait(
+                tab,
+                f"document.querySelectorAll({json.dumps(FEED_POST)}).length > {before}",
+                SCROLL_TIMEOUT,
+                sleep,
+                clock,
+            )
+            out["posts"] = tab.evaluate(call("readListing", input_["attrs"]))
+            if len(out["posts"]) <= before:
+                break
+            out["loads"] += 1
+        if not out["posts"]:
+            out.update(tab.evaluate(call("readGate")))
     elif not denied:
         wait(
             tab,

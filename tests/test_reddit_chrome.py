@@ -7,7 +7,7 @@ same recorded DOM reads that test the Ego route test this one, and the two must 
 import json
 
 import pytest
-from test_reddit import FIXTURES, SEARCH, THREAD, FakeEgo, best_thread, printed
+from test_reddit import FIXTURES, SEARCH, THREAD, TOP, FakeEgo, best_thread, printed
 
 from rsrc import chrome, cli, proc
 from rsrc.channels import reddit, reddit_chrome
@@ -26,7 +26,7 @@ HUMAN_CHECK = {
 def state_of(fixture):
     return {
         k: fixture[k]
-        for k in ("url", "title", "page_text", "search_page")
+        for k in ("url", "title", "page_text", "search_page", "listing_page")
         if k in fixture
     } | ({"status": fixture["status"]} if "status" in fixture else {})
 
@@ -67,8 +67,10 @@ class FakeTab:
         state, posts, thread = self.current()
         if "function previewReady" in expression:
             return {**state, **(thread or {})}
-        if "function readSearch" in expression:
+        if "function readSearch" in expression or "function readListing" in expression:
             return posts
+        if "function readGate" in expression:
+            return {}
         if "function threadReady" in expression:
             return True
         if "function readThread" in expression:
@@ -76,6 +78,8 @@ class FakeTab:
         if "function pageState" in expression:
             return state
         if "search-results-page-tabs" in expression or "scrollTo" in expression:
+            return True
+        if "shreddit-feed shreddit-post" in expression and ".length >" not in expression:
             return True
         if ".length >" in expression or "getEntriesByType('resource')" in expression:
             return None
@@ -121,6 +125,8 @@ def test_page_functions_are_extracted_from_the_ego_script():
         "previewReady",
         "pageState",
         "readThread",
+        "readListing",
+        "readGate",
     ):
         source = reddit_chrome.function(name)
         assert source.startswith(f"function {name}(") and source.endswith("}")
@@ -142,6 +148,25 @@ def test_search_maps_like_the_ego_route(run):
         "https://www.reddit.com/search/?q=claude+code&type=posts&t=month&sort=relevance"
     ]
     assert out["meta"]["attempts"][0]["backend"] == "reddit-chrome" and tab.exited
+
+
+def test_top_maps_like_the_ego_route(run):
+    connection.save({}, ADDRESS, False, "reddit-chrome")
+    code, ego = run(["top", "LocalLLaMA"], ego=FakeEgo(printed(TOP)), has_ego=True)
+    assert code == 0 and ego["backend"] == "ego-browser"
+    tab = FakeTab({"/top/": (state_of(TOP), TOP["posts"], None)})
+    code, out = run(["top", "LocalLLaMA"], tab)
+    assert code == 0 and out["ok"] and out["backend"] == "reddit-chrome"
+    assert out["items"] == ego["items"] and len(out["items"]) == 5
+    assert tab.navigations == ["https://www.reddit.com/r/LocalLLaMA/top/?t=day"] and tab.exited
+
+
+def test_empty_feed_with_a_block_phrase_is_no_results(run):
+    connection.save({}, ADDRESS, False, "reddit-chrome")
+    feed = {"url": "https://www.reddit.com/r/zzqx/top/?t=hour", "title": "r/zzqx", "status": 200,
+            "page_text": "Log in to continue", "search_page": False, "listing_page": True}
+    code, out = run(["top", "zzqx", "--time", "hour"], FakeTab({"/top/": (feed, [], None)}))
+    assert code == 66 and out["ok"] and out["meta"]["attempts"][0]["outcome"] == "no_results"
 
 
 def test_read_maps_like_the_ego_route(run):
