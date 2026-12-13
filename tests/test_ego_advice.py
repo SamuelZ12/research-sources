@@ -49,13 +49,15 @@ def test_instagram(capsys, system, argv):
 
 
 @pytest.mark.parametrize("system", SYSTEMS, indirect=True)
-@pytest.mark.parametrize("argv", [["tiktok", "search", "claude code"], ["check", "tiktok"]])
-def test_tiktok(capsys, system, argv):
+@pytest.mark.parametrize("name", ["RedNote", "TikTok"])
+@pytest.mark.parametrize("check", [False, True])
+def test_login_channel(capsys, system, name, check):
+    argv = ["check", name.lower()] if check else [name.lower(), "search", "claude code"]
     text = message(capsys, argv)
     if system == "linux":
         assert says_unavailable(text) and "install" not in text.lower()
     else:
-        assert INSTALL[system] in text and "sign in to TikTok" in text
+        assert INSTALL[system] in text and f"sign in to {name}" in text
 
 
 @pytest.mark.parametrize("system", SYSTEMS, indirect=True)

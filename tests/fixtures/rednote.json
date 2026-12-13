@@ -1,0 +1,374 @@
+{
+  "comments_page1": {
+    "code": 0,
+    "msg": "成功",
+    "success": true,
+    "data": {
+      "cursor": "6b17e37a000000002d001fc5",
+      "has_more": true,
+      "comments": [
+        {
+          "id": "6b1ca701000000003202655d",
+          "content": "官网原生安装包其实不用先配 Node，先确认自己走哪条路更省事。",
+          "content_translation": "Actually, the official installer doesn't require you to set up Node first. Just figure out which path is easier for you.",
+          "like_count": "0",
+          "create_time": 1797039874000,
+          "ip_location": "四川",
+          "sub_comment_count": "1",
+          "show_tags": [],
+          "note_id": "6b153a6700000000150256bc",
+          "user_info": {
+            "nickname": "想想风吧",
+            "user_id": "6a6ca21b0000000013003000"
+          },
+          "sub_comments": [
+            {
+              "id": "6b1cd8ab000000003203e3c5",
+              "content": "是的，先选路线再动手，能省一半时间。我这篇就是没选对路线的反面教材。",
+              "content_translation": "Totally! Picking the right path before you start saves so much time. My post is basically a cautionary tale of what happens when you pick the wrong one lol.",
+              "like_count": "0",
+              "create_time": 1797052588000,
+              "ip_location": "美国",
+              "show_tags": [
+                "is_author"
+              ],
+              "note_id": "6b153a6700000000150256bc",
+              "user_info": {
+                "nickname": "俞见",
+                "user_id": "5ff55b4a00000000010075b9"
+              },
+              "target_comment": {
+                "id": "6b1ca701000000003202655d"
+              }
+            }
+          ]
+        },
+        {
+          "id": "6b1bed680000000008019e19",
+          "content": "补充一下安装方式：官网的原生安装包可以直接装，不用提前配 Node.js。如果走 npm 安装，现在官方文档列的是 Node.js 22 或更高。卡在第一步的朋友可以先看自己选的是哪种安装方式。",
+          "content_translation": "Just a quick heads-up on installation: you can actually just grab the native installer from their official site—no need to mess with Node.js beforehand! But if you're going the npm route, the docs say you'll need Node.js 22 or higher now. So if you're stuck at step one, double-check which method you picked first!",
+          "like_count": "0",
+          "create_time": 1796992360000,
+          "ip_location": "北京",
+          "sub_comment_count": "1",
+          "show_tags": [],
+          "note_id": "6b153a6700000000150256bc",
+          "user_info": {
+            "nickname": "小红薯6B180D1C",
+            "user_id": "6aabcc9d000000001400c401"
+          },
+          "sub_comments": [
+            {
+              "id": "6b1cd8d300000000320182df",
+              "content": "对，原生安装包这条路现在更省事，我当时是走 npm 才踩的坑。补充得很准，谢谢！",
+              "content_translation": "Yeah, the native installer is definitely the easier route now. I went through npm back then and that's exactly where I got stuck. Thanks for the great addition!",
+              "like_count": "0",
+              "create_time": 1797052627000,
+              "ip_location": "美国",
+              "show_tags": [
+                "is_author"
+              ],
+              "note_id": "6b153a6700000000150256bc",
+              "user_info": {
+                "nickname": "俞见",
+                "user_id": "5ff55b4a00000000010075b9"
+              },
+              "target_comment": {
+                "id": "6b1bed680000000008019e19"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "comments_page2_empty": {
+    "code": 0,
+    "msg": "成功",
+    "success": true,
+    "data": {
+      "has_more": false,
+      "comments": []
+    }
+  },
+  "feed_image_note": {
+    "code": 0,
+    "msg": "成功",
+    "success": true,
+    "data": {
+      "items": [
+        {
+          "model_type": "note",
+          "id": "6b153a6700000000150256bc",
+          "note_card": {
+            "type": "normal",
+            "note_id": "6b153a6700000000150256bc",
+            "title": "Claude Code 装了3次才成功：新手避坑",
+            "desc": "给电脑装 Claude Code，我前两次都没装成，第三次才跑起来。\n问题不在手速，在于每一步都默认你“已经准备好了”——而新手恰恰是卡在这些默认项上。\n\t\n1️⃣ 先看 Node.js，别直接装\nClaude Code 要靠 Node.js 跑。先确认电脑里有没有 Node、版本够不够新，版本太旧装完也起不来。没有就先去官网装 Node，再回头装 Claude Code。\n\t\n2️⃣ 装完找不到 claude 命令：多半是 PATH\nnpm 全局安装后，终端输入 claude 提示找不到命令，先别重装。检查一下 npm 全局安装目录有没有加进系统 PATH，关掉终端重开一个再试一次。\n\t\n3️⃣ 登录卡住：先确认账号状态，再反复重装\n安装成功不等于能用。登录那一步要确认订阅状态和账号信息没问题，报错信息先读一遍再动手。重装解决不了账号问题，只会把时间耗掉。\n\t\n4️⃣ 别在错的目录里试\n第一次运行最好在你真正要用的项目文件夹里打开终端。装在 A 目录、跑在 B 目录，工具读不到项目文件，会显得“装好了但不好用”。\n\t\n5️⃣ 报错先看日志，别上来就卸载\n大部分报错信息里已经写了原因：缺依赖、权限不够、版本不对。把报错原文记下来，对照着修一次，比卸载重装三次快得多。\n\t\n总结：装 Claude Code 的顺序应该是——确认 Node → 正常安装 → 检查 PATH → 登录验证 → 在项目目录里试跑。按这个顺序走，新手一次就能成。\n\t\n你装的时候卡在哪一步了？把报错截图发评论区，我挑常见的回👇#Claude[话题]# #AI工具[话题]# #编程[话题]# #效率工具[话题]# #AI编程[话题]# #科研日常[话题]# #研究生[话题]# #Python[话题]#",
+            "time": 1796553319000,
+            "last_update_time": 1796553320000,
+            "ip_location": "美国",
+            "user": {
+              "nickname": "俞见",
+              "user_id": "5ff55b4a00000000010075b9"
+            },
+            "interact_info": {
+              "liked_count": "45",
+              "collected_count": "32",
+              "comment_count": "17",
+              "share_count": "1"
+            },
+            "tag_list": [
+              {
+                "id": "610ae4710000000001001741",
+                "name": "Claude",
+                "type": "topic"
+              },
+              {
+                "id": "635679cb000000000100505c",
+                "name": "AI工具",
+                "type": "topic"
+              }
+            ],
+            "image_list": [
+              {
+                "url_default": "https://example.invalid/image.jpg"
+              }
+            ],
+            "note_translation": {
+              "desc_language": "zh_cn",
+              "title_trans": "Took me 3 tries to get Claude Code working: Newbie pitfalls to avoid",
+              "desc_trans": "Tried installing Claude Code on my laptop... failed twice, finally got it running on the third go. 😮‍💨\nThe problem isn't your speed, it's that every step assumes you're \"already ready\"—and us newbies always get stuck right there on those default settings.\n\n1️⃣ Check Node.js first, don't just install blindly\nClaude Code needs Node.js to run. First, confirm if you have Node installed and if the version is new enough. If it's too old, it won't start even after installation. If not, go grab Node from the official site first, then come back for Claude Code.\n\n2️⃣ Can't find 'claude' command? It's usually PATH\nIf `npm` global install finishes but typing `claude` in the terminal says \"command not found,\" don't reinstall yet! Check if the npm global directory is added to your system PATH. Close the terminal, open a fresh one, and try again.\n\n3️⃣ Stuck at login? Check account status before reinstalling\nInstallation success ≠ usable tool. At the login step, make sure your subscription status and account info are correct. Read the error message once before doing anything. Reinstalling won't fix account issues, it just wastes time.\n\n4️⃣ Don't test in the wrong folder\nBest to open your terminal inside the actual project folder you want to use. Installing in Folder A but running in Folder B means the tool can't read your files, making it seem like \"it's installed but doesn't work.\"\n\n5️⃣ Check logs first, don't uninstall immediately\nMost error messages already tell you the reason: missing dependencies, permission issues, or wrong versions. Note down the original error text and try to fix it based on that; it's way faster than uninstalling and reinstalling three times.\n\nSummary: The right order for installing Claude Code should be—Confirm Node → Install normally → Check PATH → Verify login → Test run in project folder. Follow this flow, and newbies can nail it on the first try.\n\nWhich step did you get stuck on? Drop a screenshot of your error in the comments, I'll pick common ones to reply to 👇       "
+            }
+          }
+        }
+      ]
+    }
+  },
+  "feed_video_note": {
+    "code": 0,
+    "msg": "成功",
+    "success": true,
+    "data": {
+      "items": [
+        {
+          "model_type": "note",
+          "id": "6aeae003000000001503cae8",
+          "note_card": {
+            "type": "video",
+            "note_id": "6aeae003000000001503cae8",
+            "title": "claude code",
+            "desc": "#AI工具[话题]#",
+            "time": 1793777667000,
+            "last_update_time": 1793777668000,
+            "user": {
+              "nickname": "小红薯62C146F3",
+              "user_id": "62bfcdb7000000001b024c40"
+            },
+            "interact_info": {
+              "liked_count": "253",
+              "collected_count": "181",
+              "comment_count": "1",
+              "share_count": "24"
+            },
+            "tag_list": [
+              {
+                "id": "635679cb000000000100505c",
+                "name": "AI工具",
+                "type": "topic"
+              }
+            ],
+            "image_list": [
+              {
+                "url_default": "https://example.invalid/image.jpg"
+              }
+            ],
+            "note_translation": {
+              "title_trans": "claude code",
+              "desc_trans": " "
+            }
+          }
+        }
+      ]
+    }
+  },
+  "search_latest_page2_with_post": {
+    "code": 0,
+    "msg": "成功",
+    "success": true,
+    "data": {
+      "has_more": true,
+      "items": [
+        {
+          "model_type": "note",
+          "id": "6b1a2624000000002a010400",
+          "xsec_token": "FIXTURE_TOKEN=",
+          "note_card": {
+            "type": "normal",
+            "display_title": "Harness结构对比，附Claude Code拆解",
+            "corner_tag_info": [
+              {
+                "text": "3天前",
+                "type": "publish_time"
+              }
+            ],
+            "user": {
+              "nickname": "老博士AI研习社",
+              "user_id": "65434cff0000000006005de6"
+            },
+            "interact_info": {
+              "liked_count": "15",
+              "collected_count": "24",
+              "comment_count": "1",
+              "shared_count": "4"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "post": {
+    "keyword": "claude code",
+    "page": 2,
+    "sort": "general",
+    "filters": [
+      {
+        "tags": [
+          "time_descending"
+        ],
+        "type": "sort_type"
+      },
+      {
+        "tags": [
+          "不限"
+        ],
+        "type": "filter_note_type"
+      },
+      {
+        "tags": [
+          "不限"
+        ],
+        "type": "filter_note_time"
+      },
+      {
+        "tags": [
+          "不限"
+        ],
+        "type": "filter_note_range"
+      },
+      {
+        "tags": [
+          "不限"
+        ],
+        "type": "filter_pos_distance"
+      }
+    ]
+  },
+  "search_page1": {
+    "code": 0,
+    "msg": "成功",
+    "success": true,
+    "data": {
+      "has_more": true,
+      "items": [
+        {
+          "model_type": "note",
+          "id": "6aeae003000000001503cae8",
+          "xsec_token": "FIXTURE_TOKEN=",
+          "note_card": {
+            "type": "video",
+            "display_title": "claude code",
+            "corner_tag_info": [
+              {
+                "type": "publish_time",
+                "text": "11-04"
+              }
+            ],
+            "user": {
+              "nickname": "小红薯62C146F3",
+              "user_id": "62bfcdb7000000001b024c40"
+            },
+            "interact_info": {
+              "liked_count": "253",
+              "collected_count": "181",
+              "comment_count": "1",
+              "shared_count": "24"
+            }
+          }
+        },
+        {
+          "model_type": "note",
+          "id": "6b153a6700000000150256bc",
+          "xsec_token": "FIXTURE_TOKEN=",
+          "note_card": {
+            "type": "normal",
+            "display_title": "Claude Code 装了3次才成功：新手避坑",
+            "corner_tag_info": [
+              {
+                "type": "publish_time",
+                "text": "6天前"
+              }
+            ],
+            "user": {
+              "nickname": "俞见",
+              "user_id": "5ff55b4a00000000010075b9"
+            },
+            "interact_info": {
+              "liked_count": "45",
+              "collected_count": "32",
+              "comment_count": "17",
+              "shared_count": "1"
+            }
+          }
+        },
+        {
+          "model_type": "hot_query",
+          "xsec_token": "FIXTURE_TOKEN="
+        }
+      ]
+    }
+  },
+  "search_page2": {
+    "code": 0,
+    "msg": "成功",
+    "success": true,
+    "data": {
+      "has_more": true,
+      "items": [
+        {
+          "model_type": "note",
+          "id": "6af1966a000000003a022b43",
+          "xsec_token": "FIXTURE_TOKEN=",
+          "note_card": {
+            "type": "normal",
+            "display_title": "ChatGPT、Claude、Codex到底啥区别",
+            "corner_tag_info": [
+              {
+                "type": "publish_time",
+                "text": "11-09"
+              }
+            ],
+            "user": {
+              "nickname": "筱雨",
+              "user_id": "6707f4e6000000001d021dac"
+            },
+            "interact_info": {
+              "liked_count": "1729",
+              "collected_count": "1030",
+              "comment_count": "33",
+              "shared_count": "124"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "user_me": {
+    "code": 0,
+    "msg": "成功",
+    "success": true,
+    "data": {
+      "guest": false
+    }
+  }
+}

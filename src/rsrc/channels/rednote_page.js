@@ -1,0 +1,223 @@
+// Ego Lite runs this with INPUT prepended. RedNote signs the page's own requests.
+const routes = new Map([
+  ["/api/sns/web/v2/user/me", "login"],
+  ["/api/sns/web/v1/search/notes", "search"],
+  ["/api/sns/web/v1/feed", "feed"],
+  ["/api/sns/web/v2/comment/page", "comments"],
+]);
+const out = { signed_in: null, blocked: false, requests: 0, search: [], feed: null, comments: [] };
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const posts = new Map();
+const pending = new Map();
+const comments = new Map();
+let sorted = false;
+let pushedNote = false;
+let last = 0;
+
+function site(url) {
+  return url.protocol === "https:" && /(^|\.)(rednote|xiaohongshu)\.com$/.test(url.hostname);
+}
+
+function postData(request) {
+  try {
+    return JSON.parse(request.postData);
+  } catch {
+    return null;
+  }
+}
+
+async function collect(page, requestId, { kind, url, status }) {
+  let body;
+  try {
+    const result = await page.cdp("Network.getResponseBody", { requestId });
+    body = JSON.parse(result.base64Encoded ? Buffer.from(result.body, "base64").toString() : result.body);
+  } catch {
+    // Each route also produces a preflight-like response with no readable body.
+    return;
+  }
+  if (body?.code === undefined) return;
+  if (status !== 200 || body.code !== 0 || body.data?.guest === true || body.success === false) {
+    const { code, msg, success } = body;
+    (out.failures ??= []).push({ kind, status, body: { code, success, msg: kind === "login" ? undefined : msg,
+      data: { guest: body.data?.guest === true } } });
+  }
+  if (kind === "login") {
+    out.signed_in = body.code === 0 && typeof body.data?.guest === "boolean" ? !body.data.guest : null;
+  } else if (kind === "search") {
+    const post = posts.get(requestId);
+    if (!post || post.sorted !== sorted || (sorted && INPUT.tag && post.tag !== INPUT.tag)) return;
+    if (out.search.length < 2 && !out.search.some(a => a.page === post.page)) {
+      out.search.push({ status, body, tag: post.tag, page: post.page });
+      out.search.sort((a, b) => a.page - b.page);
+    }
+  } else if (kind === "feed") {
+    out.feed = { status, body };
+  } else if (url.searchParams.get("note_id") === INPUT.id) {
+    comments.set(url.searchParams.get("cursor") || "", { status, body });
+  }
+}
+
+async function sample(page) {
+  const state = await page.evaluate(() => ({
+    url: location.href,
+    status: performance.getEntriesByType("navigation")[0]?.responseStatus,
+    captcha: Boolean(document.querySelector('[id*="captcha"], [class*="captcha"], iframe[src*="captcha"]')),
+  }));
+  const current = new URL(state.url);
+  out.url = current.origin + current.pathname;
+  const challenge = /\/website-login\/(error|captcha)/.test(current.pathname);
+  if (challenge) out.url += "?error_code=" + encodeURIComponent(current.searchParams.get("error_code") || "unknown");
+  out.status = state.status;
+  out.blocked ||= challenge || state.captcha || INPUT.refusals.includes(state.status);
+  for (const { method, params } of await page.events()) {
+    const id = params?.requestId;
+    if (method === "Network.requestWillBeSent" && params.request?.postData) {
+      const post = postData(params.request);
+      if ([1, 2].includes(post?.page)) posts.set(id, { sorted, page: post.page, tag: post.filters?.[0]?.tags?.[0] });
+    } else if (method === "Network.responseReceived") {
+      const { status, url: address } = params.response;
+      const url = new URL(address);
+      if (!site(url) || !url.pathname.startsWith("/api/")) continue;
+      if (INPUT.refusals.includes(status)) {
+        out.blocked = true;
+        out.status = status;
+      }
+      const kind = routes.get(url.pathname);
+      if (kind && (kind !== "feed" || pushedNote)) pending.set(id, { kind, status, url });
+    } else if (method === "Network.loadingFinished" && pending.has(id)) {
+      await collect(page, id, pending.get(id));
+      pending.delete(id);
+    }
+  }
+  return !out.blocked && !out.failures && site(current) && state.status === 200;
+}
+
+async function wait(page, ready, ms = 10000) {
+  const deadline = Date.now() + ms;
+  while (await sample(page)) {
+    if (ready()) return true;
+    if (Date.now() >= deadline) break;
+    await sleep(250);
+  }
+  return false;
+}
+
+async function pace(page) {
+  const delay = last + INPUT.pace_ms - Date.now();
+  if (delay > 0) await sleep(delay);
+  return await sample(page) && out.signed_in;
+}
+
+function action() {
+  last = Date.now();
+  out.requests++;
+}
+
+async function point(page, selector, label) {
+  return page.evaluate(({ selector, label }) => {
+    for (const node of document.querySelectorAll(selector)) {
+      const { x, y, width, height } = node.getBoundingClientRect();
+      if (width && height && (!label || node.innerText.trim().split("\n")[0].trim() === label)) {
+        return [x + width / 2, y + height / 2];
+      }
+    }
+    return null;
+  }, { selector, label });
+}
+
+async function search(page) {
+  if (!await pace(page)) return;
+  const box = await point(page, "#search-input");
+  if (!box) return;
+  await page.mouse.click(...box);
+  await page.keyboard.type(INPUT.query);
+  await sleep(400);
+  if (!await sample(page)) return;
+  action();
+  await page.keyboard.press("Enter");
+  const first = () => out.search[0]?.page === 1;
+  if (!await wait(page, first)) { out.search = []; return; }
+  if (INPUT.sort !== "general") {
+    if (!await pace(page)) return;
+    out.search = [];
+    const filter = await point(page, ".filter");
+    if (!filter) return;
+    await page.mouse.move(...filter);
+    await sleep(500);
+    const tag = await point(page, ".filter-panel .filters .tags > *", INPUT.label);
+    if (!tag || !await sample(page)) return;
+    out.search = [];
+    sorted = true;
+    action();
+    await page.mouse.click(...tag);
+    if (!await wait(page, first)) { out.search = []; return; }
+  }
+  const data = out.search[0].body.data;
+  if (!data?.has_more || !Array.isArray(data.items) ||
+      data.items.filter(row => row?.model_type === "note").length >= INPUT.limit) return;
+  const second = () => out.search.length === 2;
+  if (await wait(page, second, 2000) || out.failures || out.blocked) return;
+  for (let i = 0; i < 2; i++) {
+    if (!await pace(page) || second()) return;
+    await page.mouse.move(640, 480);
+    action();
+    await page.mouse.wheel(0, 4000);
+    if (await wait(page, second, 5000) || out.failures || out.blocked) return;
+  }
+  out.stalled = true;
+}
+
+async function read(page) {
+  if (!await pace(page)) return;
+  pushedNote = true;
+  const pushed = await page.evaluate(({ id, token }) => {
+    const router = document.querySelector("#app")?.__vue_app__?.config.globalProperties.$router;
+    if (!router) return false;
+    router.push({ path: "/explore/" + id, query: { xsec_token: token, xsec_source: "pc_search" } });
+    return true;
+  }, { id: INPUT.id, token: INPUT.token });
+  if (!pushed) return;
+  action();
+  if (!await wait(page, () => out.feed)) return;
+  if (out.feed.body.data?.items?.[0]?.note_card?.note_id !== INPUT.id) return;
+  let cursor = "";
+  const seen = new Set();
+  const ids = new Set();
+  while (ids.size < INPUT.comments && out.comments.length < INPUT.comment_pages) {
+    if (seen.has(cursor)) return;
+    seen.add(cursor);
+    if (cursor && !comments.has(cursor)) {
+      if (!await pace(page)) return;
+      if (!comments.has(cursor)) {
+        action();
+        await page.evaluate(() => {
+          const node = document.querySelector(".note-scroller");
+          node?.scrollTo(0, node.scrollHeight);
+        });
+      }
+    }
+    if (!await wait(page, () => comments.has(cursor))) return;
+    const answer = comments.get(cursor);
+    out.comments.push(answer);
+    const data = answer.body.data;
+    if (!data?.has_more || !Array.isArray(data.comments) || !data.cursor) return;
+    for (const row of data.comments) if (row?.id) ids.add(row.id);
+    cursor = data.cursor;
+  }
+}
+
+const task = await taskSpace(INPUT.space);
+try {
+  const page = task.page("p1");
+  await page.cdp("Network.enable");
+  action();
+  await page.goto("https://www.rednote.com/explore", { timeout: 30000 });
+  if (await wait(page, () => out.signed_in !== null) && out.signed_in) {
+    out.origin = new URL(out.url).origin;
+    if (INPUT.action === "search") await search(page);
+    if (INPUT.action === "read") await read(page);
+  }
+} finally {
+  await task.finish({ keep: [] });
+}
+console.log("RSRC_REDNOTE " + JSON.stringify(out));
