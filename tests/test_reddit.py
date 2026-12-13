@@ -312,6 +312,24 @@ def test_feed_without_posts_is_classified(rsrc, fields, code_):
     assert out["meta"]["attempts"][0]["outcome"] == code_
 
 
+def test_missing_community_is_not_found(rsrc):
+    # Reddit answers a missing community with HTTP 200 and this page, not a 404 (live, Dec 13 2026).
+    missing = page(url="https://www.reddit.com/r/zzqx/top/?t=day", title="Reddit - The heart of the internet",
+                   status=200, page_text="Skip to main content Advertise on Reddit Open chat Create post Open inbox "
+                                         "Expand user menu We couldn't find that community Related Communities")
+    code, out = rsrc(["top", "zzqx"], FakeEgo(printed(missing)))
+    assert code == 1 and out["error"]["code"] == "not_found"
+    assert out["meta"]["attempts"][0]["outcome"] == "not_found"
+
+
+def test_top_keeps_a_valid_card_after_a_rejected_copy(rsrc):
+    first = TOP["posts"][0]["attrs"]
+    elsewhere = {"attrs": {**first, "permalink": first["permalink"].replace("/r/LocalLLaMA/", "/r/SaaS/")}}
+    code, out = rsrc(["top", "LocalLLaMA"], FakeEgo(printed({**TOP, "posts": [elsewhere, *TOP["posts"]]})))
+    assert code == 0 and [i["id"] for i in out["items"]] == [p["attrs"]["id"] for p in TOP["posts"]]
+    assert len(out["meta"]["rejected"]) == 1
+
+
 def test_top_note_says_when_scrolling_hit_its_cap(rsrc):
     code, out = rsrc(["top", "LocalLLaMA", "--limit", "100"],
                      FakeEgo(printed({**TOP, "loads": 1 + reddit.MAX_SCROLLS})))

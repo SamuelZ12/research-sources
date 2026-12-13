@@ -62,6 +62,8 @@ COMMENT_ATTRS = ("thingid", "parentid", "postid", "author", "created", "score", 
 
 RATE_MARKERS = ("whoa there, pardner", "too many requests")
 NOT_FOUND_MARKERS = ("page not found", "nobody on reddit goes by that name")
+# Reddit serves a missing community with HTTP 200, not 404.
+NO_COMMUNITY_MARKER = "we couldn't find that community"
 
 _POST_URL = re.compile(r"^https?://(?:(?:www|old|new|np|m|sh)\.)?reddit\.com/(?:(?:r|u|user)/[^/]+/)?"
                        r"comments/([a-z0-9]+)(?:/[^/?#]+(?:/([a-z0-9]+))?)?(?:/?\.(?:json|rss))?/?(?:[?#].*)?$",
@@ -248,10 +250,10 @@ def run_top(args, ctx) -> dict:
         # A card whose permalink does not name its own post is unreadable, not evidence.
         if not link or "t3_" + link[1].lower() != item["id"] or item["id"] in seen:
             continue
-        seen.add(item["id"])
         if community and not urlsplit(item["url"]).path.lower().startswith(community):
             rejected.append({"url": item["url"], "reason": "url_mismatch"})
             continue
+        seen.add(item["id"])
         items.append(item)
     meta["rejected"] = rejected
     if not items:
@@ -711,6 +713,8 @@ def page_failure(page: dict, action: str) -> tuple[str, str]:
         return "blocked", f"Reddit showed a block or login page at {where}"
     if action == "read" and any(marker in haystack for marker in NOT_FOUND_MARKERS):
         return "not_found", f"no such post at {where}"
+    if action == "top" and NO_COMMUNITY_MARKER in haystack:
+        return "not_found", f"no such community at {where}"
     return "upstream_error", f"unrecognized {action} page at {where} (title {title!r}); Reddit's markup may have changed"
 
 
