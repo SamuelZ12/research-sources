@@ -14,6 +14,7 @@ This page has the full command syntax, what each source needs, and what each sou
 | LinkedIn | `rsrc linkedin read URL` (public post and comments) |
 | Instagram | `rsrc instagram read URL [--download DIR]` (public post or reel with media) |
 | TikTok | `rsrc tiktok search QUERY [--limit N] [--since YYYY-MM-DD]`, `rsrc tiktok read URL_OR_ID [--comments N] [--words N]` (details, transcript and top-level comments) |
+| RedNote (Xiaohongshu) | `rsrc rednote search QUERY [--sort general\|latest\|likes\|comments\|saves] [--limit N] [--since YYYY-MM-DD]`, `rsrc rednote read URL [--comments N]` |
 | All | `rsrc check [CHANNEL…] [--live-x] [--live-reddit]` |
 
 ## What each source needs
@@ -27,6 +28,7 @@ This page has the full command syntax, what each source needs, and what each sou
 | `linkedin` | Nothing |
 | `instagram` | [Ego Lite](https://lite.ego.app/) running with `ego-browser` on PATH. `--download` also needs `curl` |
 | `tiktok` | [Ego Lite](https://lite.ego.app/) running with `ego-browser` on PATH, signed in to TikTok |
+| `rednote` | [Ego Lite](https://lite.ego.app/) running with `ego-browser` on PATH, signed in at rednote.com |
 | `reddit` | For search, share links and live thread reads: [Ego Lite](https://lite.ego.app/) running, with its `ego-browser` command on your `PATH`, or Google Chrome after `rsrc reddit connect` (the `reddit-chrome` backend, experimental, which also runs on Linux, where Ego Lite does not). Without either, `reddit read` uses the Arctic Shift archive and needs nothing |
 
 On a Mac with Homebrew: `brew install yt-dlp deno`.
@@ -88,6 +90,10 @@ The item has a thumbnail and expiring links in `raw.media`. Use `--download DIR`
 ## TikTok
 
 `rsrc tiktok search QUERY` returns the videos on the Videos tab of TikTok's search, ads dropped, up to 36. `rsrc tiktok read URL_OR_ID` returns one video with its transcript in `raw.transcript`, then its top-level comments. Both act as the TikTok account signed in to Ego Lite, in a temporary task space, and wait at least 1.5 seconds between requests. TikTok's terms forbid automated collection, so keep volume low. The caption file comes from TikTok's file server in one request with no cookies. A short link returns `usage`. See the limits and error behavior in the [TikTok reference](../skills/research-sources/references/tiktok.md). Run `rsrc check tiktok` to check the login.
+
+## RedNote (Xiaohongshu)
+
+`rsrc rednote search QUERY` returns up to 40 notes without body text. Pass a full result URL, including `xsec_token`, to `rsrc rednote read URL` for the original note, image links, available translation and up to 50 comments with inline replies. It does not read text in images or return video files or speech. Run `rsrc check rednote` by name to check the login. Use a side account. RedNote can warn or ban it even for reads. Mainland sessions on xiaohongshu.com are untested. See the [RedNote limits and errors](../skills/research-sources/references/rednote.md).
 
 ## LinkedIn
 
