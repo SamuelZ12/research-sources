@@ -21,6 +21,11 @@ function site(url) {
   return url.protocol === "https:" && /(^|\.)(rednote|xiaohongshu)\.com$/.test(url.hostname);
 }
 
+// The document the script types into and routes: only the hosts Python accepts, on the default port.
+function home(url) {
+  return url.protocol === "https:" && INPUT.hosts.includes(url.host);
+}
+
 function postData(request) {
   try {
     return JSON.parse(request.postData);
@@ -103,9 +108,11 @@ async function sample(page) {
   for (const { method, params } of await page.events()) {
     const id = params?.requestId;
     if (method === "Network.requestWillBeSent") {
-      if (!pushedNote && params.request?.url?.includes("/api/sns/web/v1/feed")) beforePush.add(id);
-      if (!params.request?.postData) continue;
+      if (!params.request?.url) continue;
       const post = postData(params.request);
+      // A feed request made before the push, or one that names another note, is not the note asked for.
+      if (routes.get(new URL(params.request.url).pathname) === "feed" &&
+          (!pushedNote || (post?.source_note_id && post.source_note_id !== INPUT.id))) beforePush.add(id);
       if (typeof post?.keyword === "string" && post.keyword.trim() === INPUT.query?.trim() &&
           Number.isInteger(post.page) &&
           post.page >= 1 && post.page <= INPUT.search_pages) {
@@ -126,7 +133,7 @@ async function sample(page) {
       pending.delete(id);
     }
   }
-  return !out.blocked && !out.failures && site(current) && state.status === 200;
+  return !out.blocked && !out.failures && home(current) && state.status === 200;
 }
 
 async function wait(page, ready, ms = 10000) {
@@ -185,7 +192,7 @@ async function search(page) {
     await page.mouse.move(...filter);
     await sleep(500);
     const tag = await point(page, ".filter-panel .filters .tags > *", INPUT.label);
-    if (!tag || !await sample(page)) { out.search = []; return; }
+    if (!await sample(page) || !tag) { out.search = []; return; }
     out.search = [];
     earlyPages.clear();
     sorted = true;
@@ -195,7 +202,7 @@ async function search(page) {
   }
   const data = out.search[0].body.data;
   if (!data?.has_more || !Array.isArray(data.items) ||
-      data.items.filter(row => row?.model_type === "note").length >= INPUT.limit) return;
+      new Set(data.items.filter(row => row?.model_type === "note").map(row => row.id)).size >= INPUT.limit) return;
   const second = () => out.search.length === INPUT.search_pages;
   if (await wait(page, second, 2000) || out.failures || out.blocked) return;
   for (let i = 0; i < 2; i++) {
@@ -238,7 +245,7 @@ async function read(page) {
         });
       }
     }
-    if (!await wait(page, () => comments.has(cursor))) return;
+    if (!comments.has(cursor) && !await wait(page, () => comments.has(cursor))) return;
     const answer = comments.get(cursor);
     out.comments.push(answer);
     const data = answer.body.data;

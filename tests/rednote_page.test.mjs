@@ -98,8 +98,9 @@ async function run(input, options = {}) {
     send("comments", fixture.comments_page1, { query: `?note_id=${read.id}&cursor=` });
     send("comments", { code: 999 }, { query: "?note_id=other" });
     oldFeed();
+    send("feed", { code: 0, data: { items: [] } }, { post: { source_note_id: "0".repeat(24) } });
     targetFeed = () => {
-      send("feed", fixture.feed_image_note);
+      send("feed", fixture.feed_image_note, { post: { source_note_id: read.id } });
       send("feed", fixture.feed_video_note);
     };
   } };
@@ -122,7 +123,7 @@ async function run(input, options = {}) {
     },
   };
   await runInNewContext(`(async () => { ${script} })()`, {
-    INPUT: { ...input, pace_ms: 2000, stop_codes: [-100, 300011, 300012], refusals: [403, 429, 461, 471] }, URL, Buffer, document, location,
+    INPUT: { ...input, hosts: ["rednote.com", "www.rednote.com", "xiaohongshu.com", "www.xiaohongshu.com"], pace_ms: 2000, stop_codes: [-100, 300011, 300012], refusals: [403, 429, 461, 471] }, URL, Buffer, document, location,
     Date: { now: () => now }, setTimeout: (resolve, ms) => { now += ms; resolve(); },
     performance: { getEntriesByType: () => [{ responseStatus: options.pageStatus || 200 }] },
     taskSpace: async () => ({ page: () => page, finish({ keep }) { assert.equal(keep.length, 0); closed = true; } }),
@@ -146,7 +147,9 @@ test("search waits for both pages before scrolling, with two scrolls at most", a
   assert.deepEqual(auto.actions, ["load", "type"]);
   assert.deepEqual(auto.out.search.map(a => a.body), [fixture.search_page1, fixture.search_page2]);
   assert.deepEqual((await run(search, { wheel: true })).actions, ["load", "type", "wheel"]);
-  assert.deepEqual((await run(search, { wheel: true, stall: true })).actions, ["load", "type", "wheel", "wheel"]);
+  const stalled = await run(search, { wheel: true, stall: true });
+  assert.deepEqual(stalled.actions, ["load", "type", "wheel", "wheel"]);
+  assert.equal(stalled.out.stalled, true);
   assert.deepEqual((await run({ ...search, limit: 1 }, { wheel: true })).actions, ["load", "type"]);
   assert.deepEqual((await run(search, { first: {}, wheel: true })).out.search, []);
 });
@@ -155,6 +158,7 @@ test("sort excludes delayed general responses and requires the known latest POST
   for (const [sort, label, tag] of [["latest", "最新", "time_descending"], ["saves", "最多收藏", null]]) {
     const { out, actions } = await run({ ...search, sort, label, tag });
     assert.deepEqual(actions, ["load", "type", "sort"]);
+    assert.deepEqual(out.search.map(a => a.page), [1, 2]);
     assert.deepEqual(out.search.map(a => a.body), Array(2).fill(fixture.search_latest_page2_with_post));
     assert.equal(out.search[0].tag, tag || "observed_tag");
   }
@@ -172,6 +176,7 @@ test("read routes inside Explore and consumes only the target note's cursor chai
 });
 
 test("blocks and guest sessions stop further actions", async () => {
+  assert.deepEqual((await run(search, { href: "https://shop.rednote.com/explore" })).actions, ["load"]);
   for (const state of [{ captcha: true }, { pageStatus: 403 }, { href: "https://www.rednote.com/website-login/error?error_code=300011" }]) {
     const { out, actions } = await run(search, state);
     assert.equal(out.blocked, true);

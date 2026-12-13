@@ -110,7 +110,7 @@ def _answer(kind, answer, page=None):
 
 
 def _load(ctx, request):
-    inputs = {**request, "refusals": REFUSALS, "stop_codes": AUTH_CODES + BLOCK_CODES}
+    inputs = {**request, "refusals": REFUSALS, "stop_codes": AUTH_CODES + BLOCK_CODES, "hosts": sorted(HOSTS)}
     page, failure, attempt = ego_page.load(ctx, inputs, "RedNote", PACE_MS)
     if not failure:
         failures = []
