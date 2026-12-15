@@ -220,3 +220,9 @@ def test_fastdl_lookup_does_not_wait_for_the_load_event():
     # Live 2026-12-09: FastDL's load event passed the 15 s limit on 2 of 6 lookups; the form was ready in under 2 s.
     script = ig.SCRIPT.read_text(encoding="utf-8")
     assert 'page.goto("https://fastdl.app/en", { timeout: 15000, waitUntil: "domcontentloaded" })' in script
+
+
+def test_brief_prints_the_caption_once(cli_read):
+    code, out, _ = cli_read(argv=["instagram", "read", PHOTO_URL, "--brief"])
+    [post] = out["items"]
+    assert code == 0 and post["text"].startswith("The sounds of Earth") and "title" not in post

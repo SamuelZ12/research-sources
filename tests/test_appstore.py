@@ -185,6 +185,7 @@ def test_xcode_reviews_from_native_mac_storefront(capsys):
                     recording("xcode_count"), recording("xcode_rows"))
     assert code == 0 and out["items"][1]["id"] == "14827314337"
     assert out["items"][0]["raw"]["storefront_review_count"] == 3907
+    assert out["meta"]["storefront_review_count"] == 3907
 
 
 def test_native_count_or_row_from_wrong_country(capsys):
@@ -254,3 +255,9 @@ def test_a_read_never_requests_the_write_review_link_it_reads(capsys):
     cli.main(["appstore", "read", "874139669"], cli.Context(transport=transport, sleep=lambda _: None))
     assert count["writeUserReviewUrl"] not in requested
     assert json.loads(capsys.readouterr().out)["ok"]
+
+
+def test_follow_up_keeps_the_storefront(capsys):
+    catalog = json.loads(json.dumps(recording("app")).replace("/us/", "/fr/"))
+    code, out = run(capsys, ["search", "Signal", "--country", "FR", "--brief"], catalog)
+    assert code == 0 and out["meta"]["help"] == ["rsrc appstore read <id> --country fr"]

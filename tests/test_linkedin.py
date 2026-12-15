@@ -341,3 +341,12 @@ def test_profile_regional_redirect_rules(location, follows):
     assert bool(found) is follows
     if found:
         assert found.endswith(".linkedin.com/in/alex-example-12345") and "?" not in found
+
+
+def test_brief_includes_video_transcript(capsys):
+    _, full, _ = read(capsys, ALIAS, (200, VIDEO))
+    transcript = full["items"][0]["raw"]["transcript"]
+    ctx = cli.Context(environ={}, transport=lambda *args: (200, VIDEO))
+    assert cli.main(["linkedin", "read", ALIAS, "--brief"], ctx) == 0
+    post = json.loads(capsys.readouterr().out)["items"][0]
+    assert post["raw"]["transcript"]["text"] == transcript[:1000]

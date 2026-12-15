@@ -420,9 +420,10 @@ def test_read_keeps_good_post_and_records_unresolvable_one(run):
 
 
 @pytest.mark.parametrize("arg", ["1234567890", "https://x.com/example/article/1234567890"])
-def test_read_rejects_a_post_whose_id_differs_from_the_request(run, arg):
+@pytest.mark.parametrize("flags", [[], ["--brief"], ["--fields", "text"]])
+def test_read_rejects_a_post_whose_id_differs_from_the_request(run, arg, flags):
     fake = FakeTransport(fx=[(200, load("x_fx_status.json"))])
-    code, env, _ = run(["read", arg], fake)
+    code, env, _ = run(["read", arg, *flags], fake)
     assert code == 1 and env["ok"] is False
     assert env["error"]["code"] == "url_mismatch"
     assert env["items"] == []

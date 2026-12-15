@@ -188,3 +188,22 @@ def test_every_option_says_what_it_does_and_its_default():
                 missing.append(f"{command.prog} {option.option_strings[0]}")
     assert not missing, (f"{missing}: give each option help that ends with (default %(default)s) "
                          "when it has a default")
+
+
+def test_each_command_has_two_examples_that_parse():
+    import shlex
+    parser = cli.build_parser()
+    for path, command in commands(parser):
+        for example in command.epilog.splitlines()[1:]:
+            assert example.strip().startswith(f"rsrc {' '.join(path)}")
+            parser.parse_args(shlex.split(example)[1:])
+        assert len(command.epilog.splitlines()) >= 3
+
+
+@pytest.mark.parametrize("flags", [["--fields", "id"], ["--brief"]])
+def test_projection_never_turns_a_login_wall_into_a_result(capsys, flags):
+    ctx = cli.Context(environ={}, transport=lambda *args: (200, PAGE, LOGIN_WALL))
+    assert cli.main(["hn", "search", "python", *flags], ctx) == 1
+    out = json.loads(capsys.readouterr().out)
+    assert out["error"]["code"] == "blocked" and not out["items"]
+    assert "help" not in out["meta"]

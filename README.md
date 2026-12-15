@@ -11,11 +11,11 @@ The [measurements](docs/comparisons.md) have the method and limits behind each n
 
 ```sh
 rsrc x read https://x.com/karpathy/status/1886192184808149383
-rsrc hn search "vibe coding"
+rsrc hn search "vibe coding" --brief
 rsrc youtube read https://youtu.be/7xTGNNLPyMI
 ```
 
-Each command prints one JSON object with the text, author, date and engagement of each item. The [output reference](docs/output.md) shows a full example.
+Each lookup prints one JSON object. Use `--brief` to scan results or `--fields url,title,author` to pick item fields. Omit both for full text and source records. The [output reference](docs/output.md) shows a full example.
 
 ## Install
 
@@ -85,7 +85,9 @@ Each command starts with `rsrc`, and `--help` lists its flags. On a Mac with Hom
 
 ## Output
 
-Every command prints one JSON object with the same fields on stdout, on success and on failure. Exit `0` means at least one item, and `66` means none. Exit `2` means bad arguments or setup. Exit `1` means a runtime failure with a code such as `rate_limited`, `blocked` or `not_found`. The [output reference](docs/output.md) has the full shape and every error code.
+Run `rsrc` alone to see commands and local tools without contacting any site. Use `rsrc check hn` to test a source. `rsrc --version`, `-v` and `-V` print the version number.
+
+Every lookup prints one JSON object with the same envelope on stdout, on success and on failure. `meta.returned` counts items. `meta.help` gives the valid syntax on usage errors and a read command after searches. Exit `0` means at least one item, and `66` means none. Exit `2` means bad arguments or setup. Exit `1` means a runtime failure with a code such as `rate_limited`, `blocked` or `not_found`. The [output reference](docs/output.md) has the full shape and every error code.
 
 ## How it compares
 

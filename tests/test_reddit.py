@@ -893,3 +893,25 @@ def test_a_body_whose_html_renders_to_nothing_keeps_its_on_screen_text(rsrc):
     code, out = rsrc(["read", "https://www.reddit.com/r/LocalLLaMA/comments/1y6b8yu/"], FakeEgo(printed(thread)))
 
     assert code == 0 and out["items"][0]["text"] == "Shown on screen"
+
+
+def test_brief_preserves_reply_links(rsrc):
+    code, out = rsrc(["read", "1xootop", "--brief"], FakeEgo(printed(THREAD)))
+    post, parent, reply = out["items"][:3]
+    assert code == 0 and reply["raw"]["depth"] == "1"
+    assert reply["raw"]["parent_id"] == parent["id"] and reply["raw"]["post_id"] == post["id"]
+
+
+@pytest.mark.parametrize("fields,target", [("id,url", '"<url>"'), ("id", "<post-id>")])
+def test_mixed_search_points_to_urls_or_post_ids(rsrc, fields, target):
+    fake = FakeEgo(printed(SEARCH), batch_pages(best_thread()))
+    code, out = rsrc(["search", "q", "--with-comments", "1", "--fields", fields, "--backend", "ego-browser"], fake)
+    assert code == 0 and out["items"][1]["id"].startswith("t1_")
+    assert out["meta"]["help"] == [f"rsrc reddit read {target} --backend ego-browser"]
+
+
+def test_no_hint_when_only_url_is_null(rsrc):
+    page = {**SEARCH, "posts": [{**SEARCH["posts"][0], "href": None}]}
+    code, out = rsrc(["search", "q", "--fields", "url"], FakeEgo(printed(page)))
+    assert code == 0 and out["items"] == [{"url": None}]
+    assert "help" not in out["meta"]

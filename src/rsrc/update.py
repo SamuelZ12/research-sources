@@ -10,12 +10,11 @@ import shlex
 import subprocess
 import sys
 import time
-from importlib import metadata
 from pathlib import Path
 
+from rsrc.entry import PACKAGE, installed
 from rsrc.http import HttpError, urllib_transport
 
-PACKAGE = "research-sources"
 URL = f"https://pypi.org/pypi/{PACKAGE}/json"
 OPT_OUT = "RSRC_NO_UPDATE_CHECK"
 CHECK_EVERY_S = 24 * 60 * 60
@@ -29,13 +28,6 @@ UVX_CACHE = "archive-v0"  # uvx runs from an environment in this folder of uv's 
 UVX = f"To use it, run rsrc as: uvx {PACKAGE}@latest"
 PIP = ("-m", "pip", "install", "--upgrade", PACKAGE)  # run with this Python: a bare `pip` may be another one's
 FETCH_ERRORS = (OSError, http.client.HTTPException, HttpError, ValueError, LookupError, TypeError)
-
-
-def installed() -> str:
-    try:
-        return metadata.version(PACKAGE)
-    except metadata.PackageNotFoundError:  # run from a source tree that was never installed
-        return "unknown"
 
 
 def pypi_latest() -> str:

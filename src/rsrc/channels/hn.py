@@ -65,13 +65,23 @@ def run_search(args, ctx) -> dict:
         params["numericFilters"] = ",".join(bounds)
     endpoint = "search_by_date" if args.sort == "date" else "search"
     attempts: list[dict] = []
+    meta = {"attempts": attempts}
+
+    def parse_page(data):
+        hits = parse_hits(data)
+        total = data.get("nbHits")
+        if _is_int(total) and total >= len(hits):
+            exact = data.get("exhaustiveNbHits") is True
+            meta["matches" if exact else "estimated_matches"] = total
+        return hits
+
     try:
-        hits = fetch(ctx, f"{endpoint}?{urlencode(params)}", parse_hits, attempts)
+        hits = fetch(ctx, f"{endpoint}?{urlencode(params)}", parse_page, attempts)
     except HttpError as e:
         return env.envelope(CHANNEL, "search", input_, BACKEND, meta={"attempts": attempts},
                             error=env.error(e.code, str(e)))
     return env.envelope(CHANNEL, "search", input_, BACKEND, [_story_item(h) for h in hits[:args.limit]],
-                        meta={"attempts": attempts})
+                        meta=meta)
 
 
 def _search_problem(args) -> str | None:
@@ -107,6 +117,7 @@ def run_read(args, ctx) -> dict:
                             error=env.error("url_mismatch", f"asked for item {item_id}, the API returned {returned_id}"))
     items, total = _thread(root, args.comments)
     returned = len(items) - 1
+    meta["readable_comments"] = total
     meta["notes"] = [f"{returned} of {total} readable comments returned from Algolia's fetched tree."]
     error = None
     if root.get("type") == "poll":

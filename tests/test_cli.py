@@ -143,3 +143,55 @@ def test_a_lone_surrogate_from_upstream_still_prints_valid_json(capsys):
     cli.print_envelope({"text": "a\ud800b", "warning": "w\udfffx"})
     captured = capsys.readouterr()
     assert json.loads(captured.out) == {"text": "a\ud800b", "warning": "w\udfffx"}
+
+
+def test_home_lists_local_tools_without_running_checks(capsys, monkeypatch):
+    monkeypatch.setattr(cli, "CHANNELS", REAL_CHANNELS)
+    monkeypatch.setattr(cli.shutil, "which", lambda name: name == "deno")
+    ctx = cli.Context(environ={}, latest_release=lambda: pytest.fail("no update probe"))
+    assert cli.main([], ctx) == 0
+    home = json.loads(capsys.readouterr().out)
+    assert home["bin"] and home["description"] and home["version"]
+    assert home["commands"]["hn"] == ["search", "read"]
+    assert home["on_path"]["deno"] and not home["on_path"]["yt-dlp"]
+
+
+@pytest.mark.parametrize("extra", [["--lim", "1"], ["--comments", "2"], ["--fields", "titl"],
+                                   ["--fields", ""], ["--brief", "--fields", "title"]])
+def test_usage_lists_only_this_commands_flags_before_any_request(capsys, monkeypatch, extra):
+    monkeypatch.setattr(cli, "CHANNELS", REAL_CHANNELS)
+    ctx = cli.Context(environ={}, transport=lambda *args: pytest.fail("no request"),
+                      latest_release=lambda: pytest.fail("no update probe"))
+    assert cli.main(["hn", "search", "python", *extra], ctx) == 2
+    result = json.loads(capsys.readouterr().out)
+    assert result["error"]["code"] == "usage"
+    assert result["meta"]["returned"] == 0
+    [hint] = result["meta"]["help"]
+    assert "rsrc hn search" in hint and "--limit" in hint and "--comments" not in hint
+    assert "--fields" in hint and "--brief" in hint
+
+
+def test_brief_only_marks_text_it_cut(capsys):
+    text = "字" * 1000
+    _, exact = _main(capsys, ["fake", "ok", text, "--brief"])
+    assert exact["items"] == [{"id": "1", "text": text}] and "help" not in exact["meta"]
+    _, longer = _main(capsys, ["fake", "ok", text + "!", "--brief"])
+    assert longer["items"] == [{"id": "1", "text": text, "text_chars": 1001}]
+    assert "--brief" in longer["meta"]["help"][0]
+    _, full = _main(capsys, ["fake", "ok", text + "!", "--fields", "text,title"])
+    assert full["items"] == [{"text": text + "!", "title": None}]
+
+
+def test_projection_preserves_partial_error_and_count(capsys):
+    code, result = _main(capsys, ["fake", "fail", "--fields", "id"])
+    assert code == 1 and result["error"]["code"] == "upstream_error"
+    assert result["items"] == [{"id": "partial"}] and result["meta"]["returned"] == 1
+
+
+def test_home_keeps_absolute_path_when_home_is_unknown(capsys, monkeypatch):
+    def missing_home():
+        raise RuntimeError("Could not determine home directory")
+
+    monkeypatch.setattr(cli.Path, "home", missing_home)
+    code, home = _main(capsys, [])
+    assert code == 0 and cli.Path(home["bin"]).is_absolute()

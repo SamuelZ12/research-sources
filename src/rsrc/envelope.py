@@ -6,6 +6,7 @@ ERROR_CODES = frozenset({"usage", "config", "auth_failed", "rate_limited", "bloc
                          "not_found", "upstream_error", "network_error", "timeout"})
 ITEM_KEYS = ("id", "url", "title", "author", "published_at", "text", "source", "engagement", "raw")
 META_KEYS = ("attempts", "sources", "rejected", "failed", "truncated", "notes")
+OPTIONAL_META_KEYS = ("matches", "estimated_matches", "readable_comments", "storefront_review_count")
 
 
 def item(**fields) -> dict:
@@ -33,7 +34,7 @@ def elapsed_ms(started: float) -> int:
 def envelope(channel, action, input, backend, items=(), *, meta=None, error=None, warning=None) -> dict:
     merged = {"attempts": [], "sources": {}, "rejected": [], "failed": [], "truncated": None, "notes": []}
     if meta:
-        unknown = set(meta) - set(META_KEYS)
+        unknown = set(meta) - set(META_KEYS + OPTIONAL_META_KEYS)
         if unknown:
             raise ValueError(f"unknown meta keys: {sorted(unknown)}")
         merged.update(meta)

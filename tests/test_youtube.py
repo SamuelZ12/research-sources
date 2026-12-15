@@ -1558,3 +1558,9 @@ def test_unknown_media_codec_keeps_captions_but_never_masks_a_second_warning(rsr
     code, out = rsrc(["read", UPLOADED], fake)
     assert code == 0 and out["items"][0]["raw"]["transcript"]["status"] == "incomplete_metadata"
     assert out["items"][0]["text"] is None and len(fake.calls) == 1
+
+
+def test_read_hint_accepts_ids_starting_with_a_dash(rsrc):
+    code, out = rsrc(["search", "q"], FakeRunner(ok(lines(result_line("-abcdefghij")))))
+    assert code == 0 and out["meta"]["help"] == ["rsrc youtube read -- <id>"]
+    assert cli.build_parser().parse_args(["youtube", "read", "--", out["items"][0]["id"]]).video == "-abcdefghij"

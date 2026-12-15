@@ -10,8 +10,8 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.scripts]
-rsrc = "rsrc.cli:main"
-research-sources = "rsrc.cli:main"  # so `uvx research-sources` and `pipx run research-sources` work
+rsrc = "rsrc.entry:main"
+research-sources = "rsrc.entry:main"  # so `uvx research-sources` and `pipx run research-sources` work
 
 [project.urls]
 Repository = "https://github.com/SamuelZ12/research-sources"
