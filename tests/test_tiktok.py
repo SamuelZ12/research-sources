@@ -437,3 +437,11 @@ def test_output_without_a_result_line_fails(capsys):
     out = json.loads(capsys.readouterr().out)
     assert code == 1 and out["error"]["code"] == "upstream_error"
     assert out["error"]["message"] == "ego-browser printed no result: Ego Lite is not running"
+
+
+def test_brief_keeps_the_transcript_and_distinguishes_comments(rsrc):
+    code, out, _ = rsrc(["read", VIDEO_ID, "--brief"], read_page())
+    assert code == 0
+    transcript = out["items"][0]["raw"]["transcript"]
+    assert transcript["status"] == "ok" and transcript["text"].startswith("[00:00] Claude Code")
+    assert out["items"][1]["raw"]["kind"] == "comment"

@@ -197,6 +197,7 @@ def read_reviews(client, app, display_kind, args, items, meta):
                 app["raw"]["storefront_review_count"] = total
                 if offset > total:
                     raise HttpError("Apple's review count contradicts its RSS feed")
+                meta["storefront_review_count"] = total
                 meta["notes"].append(f"Apple reports {total} written reviews in {country.upper()}.")
                 if offset == total:
                     if len(seen) < offset:

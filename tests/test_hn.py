@@ -655,3 +655,28 @@ def test_read_answer_nested_too_deep_to_parse_is_upstream_error(rsrc):
 
     assert code == 1
     assert_failed(out, "upstream_error")
+
+
+def test_fields_keeps_match_estimate_and_counts_only_returned_items(rsrc):
+    transport = FakeTransport((200, SEARCH))
+    code, out = rsrc(["search", "Claude Code", "--limit", "1", "--fields", "title,url"], transport)
+    assert code == 0 and len(transport.urls) == 1
+    assert list(out["items"][0]) == ["title", "url"]
+    assert out["meta"]["returned"] == 1 and out["meta"]["estimated_matches"] == 549
+    assert "matches" not in out["meta"]
+    assert out["meta"]["help"] == ["rsrc hn read <id>"]
+
+
+def test_exact_zero_and_missing_total_are_distinct(rsrc):
+    for data in ({"hits": [], "nbHits": 0, "exhaustiveNbHits": True}, {"hits": []}):
+        code, out = rsrc(["search", "unknown", "--brief"], FakeTransport(answer(data)))
+        assert code == 66 and out["ok"] and out["meta"]["returned"] == 0
+        assert out["meta"].get("matches") == data.get("nbHits")
+        assert "help" not in out["meta"]
+
+
+def test_brief_read_reports_available_comments_and_omits_repeated_html(rsrc):
+    code, out = rsrc(["read", "50148855", "--comments", "1", "--brief"], FakeTransport((200, ITEM)))
+    assert code == 0 and out["meta"]["returned"] == 2 and out["meta"]["readable_comments"] == 128
+    assert "rsrc hn read <id> --comments 128" in out["meta"]["help"]
+    assert out["items"][1]["raw"] == {"depth": 1}

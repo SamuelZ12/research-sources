@@ -7,9 +7,11 @@ description: Use for direct reads or searches web search misses on X/Twitter, Li
 
 `rsrc` is read-only. For GitHub, use the `gh` CLI. Web search covers everything else.
 
-Run `rsrc …`. If `rsrc` is not on PATH, ask the user to install it (`uv tool install research-sources`). `rsrc <channel> [<action>] --help` lists every flag. A `usage` error with `invalid choice` on a command from this file means an old install: run `uv tool upgrade research-sources`.
+Run `rsrc …` or, without an install, `uvx research-sources …`. Bare `rsrc` lists commands and local tools without contacting sites. `rsrc --version` prints the version. Use `meta.help` for syntax before calling `--help`. Spell out flags.
 
 ## Pick the channel
+
+For searches, start with `--brief` to skip duplicate source data. For a specific set of fields use `--fields url,title,author,text` instead. Include `url` for citations. Omit both for full source records, media or complete transcripts. A `text_chars` beside a preview gives the original size. Only the first 1,000 characters are shown.
 
 Before your first command on a channel, read that channel's file. The files are in `references/`, next to this file. Each one says what the commands return, what they leave out, and the request limits that protect the user's accounts.
 
@@ -41,9 +43,9 @@ No command searches several sites at once. For "what are people saying about TOP
 
 ## Read the envelope
 
-Every command prints exactly one JSON object on stdout.
+Each lookup prints one JSON object. `meta.returned` counts rows, not total matches. HN search can give `meta.matches` or `meta.estimated_matches`. HN reads give `meta.readable_comments`. Apple may supply `meta.storefront_review_count`. `meta.help` can suggest a read command. Substitute the returned ID or URL.
 
-- `ok`, `error` (`null` or `{"code", "message"}`), and `items`. Each item has `id`, `url`, `title`, `author`, `published_at`, `text`, `source`, `engagement` and `raw`. A missing top-level item field is `null`. Engagement counts are live.
+- `ok`, `error` (`null` or `{"code", "message"}`), and `items`. By default each item has `id`, `url`, `title`, `author`, `published_at`, `text`, `source`, `engagement` and `raw`. A missing top-level item field is `null`. Engagement counts are live.
 - `meta.sources` (`check` only): the outcome per channel, `ok` or an error code. `ok` can be true while some channels failed, so read every entry.
 - `meta.failed` (`x read`): `{"input", "code", "message"}` per post that could not be read. The other posts still came back. While at least one post comes back, `error` stays `null` and the exit is `0`. Only when every post fails does `error` carry the first failure (exit `1`, or `2` for `usage`). A rate limit overrides partial success: the command exits 1 and keeps the posts read so far.
 - `meta.rejected`: `{"url", "reason"}` items dropped as `blocked_page` or `url_mismatch`. Never quote them.
@@ -58,7 +60,7 @@ Every command prints exactly one JSON object on stdout.
 | Exit | Meaning | Action |
 |---|---|---|
 | `0` | At least one item | Use `items`. Still check `meta.failed`, `meta.truncated`, `meta.sources` for `check`, and `raw.transcript.status` for `youtube read` and `tiktok read` |
-| `66` | Ran fine, zero items | Report it as empty for that query or window. Broaden the query once at most |
+| `66` | Ran fine, zero items | Check `meta.truncated` first. A capped zero is inconclusive. Otherwise report zero for that query or window |
 | `2` | `usage` or `config` (may include App Store candidates) | See `error.code` below |
 | `1` | Runtime failure | See `error.code` below. Use any partial `items` |
 
@@ -66,7 +68,7 @@ The channel's file lists the messages that change an action below. Check it befo
 
 | `error.code` | Action |
 |---|---|
-| `usage` | Fix the arguments from `error.message` and rerun once |
+| `usage` | Use `error.message` and `meta.help` to fix the arguments and rerun once |
 | `config` | Stop that channel. Ask the user to apply the exact fix the message prints (for example a `chmod`, a missing program or cookie). Do not apply it yourself |
 | `auth_failed` | Stop that channel (scope below). Ask the user to sign in again on the route the channel's file names |
 | `rate_limited` | Stop that channel (scope below) for the rest of the session. Never retry or route around it |

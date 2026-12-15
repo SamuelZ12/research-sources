@@ -1,5 +1,7 @@
 import json
 import os
+import subprocess
+import sys
 import types
 
 import pytest
@@ -206,4 +208,15 @@ def test_the_installed_command_checks_pypi(fake_channel, capsys, tmp_path, monke
 
 def test_version_flag_prints_the_installed_version(capsys):
     assert cli.main(["--version"], cli.Context(environ={})) == 0
-    assert capsys.readouterr().out == f"rsrc {update.installed()}\n"
+    assert capsys.readouterr().out == f"{update.installed()}\n"
+
+
+@pytest.mark.parametrize("flag", ["-v", "-V", "--version"])
+def test_version_does_not_load_sources(flag):
+    script = """import sys
+from rsrc.entry import main
+assert main() == 0
+assert 'rsrc.cli' not in sys.modules
+"""
+    result = subprocess.run([sys.executable, "-c", script, flag], capture_output=True, text=True, check=True)
+    assert result.stdout == f"{update.installed()}\n" and result.stderr == ""
