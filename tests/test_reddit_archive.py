@@ -358,3 +358,10 @@ def test_archive_native_video_without_a_hint_is_a_video(run):
     post["data"][0].update(post_hint=None, is_self=False, is_video=True, url="https://v.redd.it/abc")
     code, out, _ = run(["reddit", "read", POST_URL, "--comments", "0"], response(post))
     assert code == 0 and out["items"][0]["text"].startswith("[video](https://v.redd.it/abc)\n\n")
+
+
+def test_brief_preserves_archive_reply_links(run):
+    code, out, _ = run(["reddit", "read", POST_URL, "--brief"], (200, POST), (200, TREE))
+    post, parent, reply = out["items"][:3]
+    assert code == 0 and reply["raw"]["depth"] == "1"
+    assert reply["raw"]["parent_id"] == parent["id"] and reply["raw"]["post_id"] == post["id"]

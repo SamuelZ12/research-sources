@@ -6,8 +6,6 @@ from rsrc.channels import hn
 from rsrc.envelope import ITEM_KEYS
 
 PREVIEW = 1000
-READ_INPUT = {"hn": "<id>", "x": "<id>", "youtube": "<id>", "tiktok": "<id>",
-              "rednote": '"<url>"', "reddit": '"<url>"', "appstore": "<id>"}
 
 
 def fields(value: str) -> list[str]:
@@ -37,6 +35,8 @@ def preview(row):
 
 def brief(item):
     row = {k: v for k, v in item.items() if k not in ("source", "raw") and v is not None}
+    if "title" in row and row["title"] == row.get("text"):
+        del row["title"]
     cut = preview(row)
     raw = item.get("raw")
     if isinstance(raw, dict):
@@ -44,8 +44,15 @@ def brief(item):
                    if raw.get(k) is not None}
         if item.get("source") == hn.SOURCE and raw.get("url"):
             context["url"] = raw["url"]
+        if isinstance(attrs := raw.get("attrs"), dict):
+            for key, name in (("depth", "depth"), ("parentid", "parent_id"), ("postid", "post_id")):
+                if attrs.get(key) is not None:
+                    context[name] = attrs[key]
         for key, keep in (("transcript", ("status", "text")), ("quoted", ("id", "author", "text"))):
-            if isinstance(nested := raw.get(key), dict):
+            nested = raw.get(key)
+            if key == "transcript" and isinstance(nested, str):
+                nested = {"text": nested}
+            if isinstance(nested, dict):
                 summary = {k: nested[k] for k in keep if nested.get(k) is not None}
                 cut |= preview(summary)
                 context[key] = summary
@@ -58,8 +65,15 @@ def next_steps(result, args):
     channel, action, meta = result["channel"], result["action"], result["meta"]
     if not result["ok"] or meta["truncated"] or meta["failed"] or not result["items"]:
         return
-    if action in ("search", "top") and channel in READ_INPUT:
-        target = READ_INPUT[channel]
+    if action in ("search", "top"):
+        selected = args.fields or ITEM_KEYS
+        has_url = "url" in selected and any(item["url"] for item in result["items"])
+        if has_url and (channel in ("reddit", "rednote") or "id" not in selected):
+            target = '"<url>"'
+        elif "id" in selected and channel != "rednote":
+            target = {"youtube": "-- <id>", "reddit": "<post-id>"}.get(channel, "<id>")
+        else:
+            return
         if channel == "appstore":
             target += f' --country {result["input"]["country"]}'
         if channel == "reddit" and args.backend:
@@ -74,7 +88,6 @@ def next_steps(result, args):
 def render(result, args):
     items = result["items"]
     meta = result["meta"]
-    meta["returned"] = len(items)
     hints = list(next_steps(result, args))
     if args.fields:
         result["items"] = [{key: item[key] for key in args.fields} for item in items]

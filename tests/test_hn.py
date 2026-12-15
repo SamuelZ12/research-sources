@@ -664,7 +664,7 @@ def test_fields_keeps_match_estimate_and_counts_only_returned_items(rsrc):
     assert list(out["items"][0]) == ["title", "url"]
     assert out["meta"]["returned"] == 1 and out["meta"]["estimated_matches"] == 549
     assert "matches" not in out["meta"]
-    assert out["meta"]["help"] == ["rsrc hn read <id>"]
+    assert out["meta"]["help"] == ['rsrc hn read "<url>"']
 
 
 def test_exact_zero_and_missing_total_are_distinct(rsrc):

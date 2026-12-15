@@ -46,7 +46,7 @@ When PyPI has a newer release than the one running, `meta.notes` gains a line su
 By default every item has the same nine fields. Unavailable fields are `null`. On lookups and `check`, choose at most one of these options after the command:
 
 - `rsrc hn search python --fields id,title,url` returns only the named item fields. Names come from the nine keys above. Requested text is not shortened. Unknown fields fail before a request.
-- `rsrc hn search python --brief` drops null item fields, `source` and most of `raw`. It keeps item kinds, thread context, HN search links, quoted posts and transcript status or text when available. It shows the first 1,000 characters of each item, quote or transcript text. Only a shortened text has a sibling `text_chars` with its size before the preview. Omit `--brief` to remove that cut. Source limits such as `--words` still apply.
+- `rsrc hn search python --brief` drops null item fields, `source` and most of `raw`. It drops a title identical to the item text. It keeps item kinds, thread context, HN search links, quoted posts and transcript status or text when available. In this view, Reddit comment links use `raw.parent_id`, `raw.post_id` and `raw.depth`. LinkedIn video transcripts use `raw.transcript.text`. It shows the first 1,000 characters of each item, quote or transcript text. Only a shortened text has a sibling `text_chars` with its size before the preview. Omit `--brief` to remove that cut. Source limits such as `--words` still apply.
 
 Both options leave errors, warnings, request limits and exit codes intact. Keep the default for media, nested source data and scripts that expect the full schema.
 

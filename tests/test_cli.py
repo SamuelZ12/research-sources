@@ -165,6 +165,7 @@ def test_usage_lists_only_this_commands_flags_before_any_request(capsys, monkeyp
     assert cli.main(["hn", "search", "python", *extra], ctx) == 2
     result = json.loads(capsys.readouterr().out)
     assert result["error"]["code"] == "usage"
+    assert result["meta"]["returned"] == 0
     [hint] = result["meta"]["help"]
     assert "rsrc hn search" in hint and "--limit" in hint and "--comments" not in hint
     assert "--fields" in hint and "--brief" in hint
@@ -185,3 +186,12 @@ def test_projection_preserves_partial_error_and_count(capsys):
     code, result = _main(capsys, ["fake", "fail", "--fields", "id"])
     assert code == 1 and result["error"]["code"] == "upstream_error"
     assert result["items"] == [{"id": "partial"}] and result["meta"]["returned"] == 1
+
+
+def test_home_keeps_absolute_path_when_home_is_unknown(capsys, monkeypatch):
+    def missing_home():
+        raise RuntimeError("Could not determine home directory")
+
+    monkeypatch.setattr(cli.Path, "home", missing_home)
+    code, home = _main(capsys, [])
+    assert code == 0 and cli.Path(home["bin"]).is_absolute()

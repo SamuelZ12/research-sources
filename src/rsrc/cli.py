@@ -104,8 +104,12 @@ EXAMPLES = {
 
 def home(parser):
     path = Path(sys.argv[0]).absolute()
-    if path.is_relative_to(Path.home()):
-        path = Path("~") / path.relative_to(Path.home())
+    try:
+        home_dir = Path.home()
+    except RuntimeError:
+        home_dir = None
+    if home_dir and path.is_relative_to(home_dir):
+        path = Path("~") / path.relative_to(home_dir)
     return {
         "bin": str(path), "description": parser.description, "version": update.installed(),
         "commands": {name: list(channel.children()) for name, channel in parser.children().items()},
@@ -167,6 +171,7 @@ def main(argv=None, ctx: Context | None = None) -> int:
                                   error=env.error("upstream_error", f"internal error: {type(e).__name__}"))
         if args.action != "connect":
             views.render(result, args)
+    result["meta"]["returned"] = len(result["items"])
     if result["error"] and result["error"]["code"] == "usage":
         result["meta"]["help"] = [usage_hint(parser, result["channel"], result["action"])]
     elif note := update.note(ctx.environ, ctx.latest_release):

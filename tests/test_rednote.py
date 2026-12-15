@@ -237,3 +237,10 @@ def test_malformed_optional_list(run, page, key):
     else:
         page["comments"][0]["body"]["data"]["comments"][0][key] = True
     assert run(READ, 1)[0]["error"]["code"] == "upstream_error"
+
+
+def test_read_hint_requires_the_full_url(run, page):
+    out, _ = run([*SEARCH, "--limit", "1", "--fields", "id,title"])
+    assert "help" not in out["meta"]
+    out, _ = run([*SEARCH, "--limit", "1", "--fields", "url,title"])
+    assert out["meta"]["help"] == ['rsrc rednote read "<url>"']
