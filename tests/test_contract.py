@@ -149,6 +149,7 @@ LIMIT_COUNTS_PART = {
     ("reddit", "search"): "posts; --with-comments adds comments",
     ("reddit", "top"): "posts, read in Ego like search; test_reddit.py covers --limit",
     ("rednote", "search"): "notes after hot queries and --since drops; test_rednote.py covers --limit",
+    ("instagram", "search"): "distinct posts after --since drops, read in Ego; test_instagram_session.py covers --limit",
     ("tiktok", "search"): "videos after ads and --since drops, read in Ego; test_tiktok.py covers --limit",
 }
 NO_FIXTURE = {

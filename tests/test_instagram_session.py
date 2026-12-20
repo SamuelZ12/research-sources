@@ -32,6 +32,8 @@ def search(capsys):
 def test_search_results(search, recorded):
     out = search(recorded["search"])
     assert out["ok"] and out["input"]["limit"] == 24
+    assert out["meta"]["help"] == ['rsrc instagram read "<url>"']
+    assert "help" not in search(recorded["search"], "--fields", "id")["meta"]
     first, reel, _, _, carousel, _ = out["items"]
     assert first["id"] == "Dg8tbyxBb_Y"
     assert first["url"] == "https://www.instagram.com/p/Dg8tbyxBb_Y/"
@@ -51,7 +53,7 @@ def test_two_pages_deduplicated_before_limit(search, recorded):
         items = page["data"][GRID]["edges"][0]["node"]["items"]
         items[:] = [dict(items[0], code=f"post{i}") for i in range(n * 24, (n + 1) * 24)]
     pages[1]["data"][GRID]["edges"][0]["node"]["items"].insert(0, pages[0]["data"][GRID]["edges"][0]["node"]["items"][0])
-    for limit in (47, 48):
+    for limit in (1, 47, 48):
         out = search(pages, "--limit", str(limit))
         assert [item["id"] for item in out["items"]] == [f"post{i}" for i in range(limit)]
 
