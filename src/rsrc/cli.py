@@ -94,6 +94,7 @@ EXAMPLES = {
     ("tiktok", "read"): ('"<video-url>"', '"<video-url>" --comments 0 --words 500'),
     ("rednote", "search"): ("coffee", "coffee --sort latest --brief"),
     ("rednote", "read"): ('"<url-from-search>"', '"<url-from-search>" --comments 5'),
+    ("instagram", "search"): ('"standing desk"', 'pottery --since 2026-01-01 --limit 5'),
     ("instagram", "read"): ('"<post-url>"', '"<reel-url>" --download ./media'),
     ("linkedin", "read"): ('"<post-url>"', '"<post-url>" --fields author,text'),
     ("linkedin", "profile"): ('"<profile-url>"', '"<profile-url>" --brief'),

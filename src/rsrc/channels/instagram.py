@@ -1,10 +1,11 @@
-"""Read one public Instagram post and resolve its media through FastDL."""
+"""Search Instagram and read public posts with FastDL media."""
 
 import json
 import os
 import re
 import secrets
 import time
+from datetime import date
 from html.parser import HTMLParser
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,6 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from rsrc import checks, ego, http, proc
 from rsrc import envelope as env
+from rsrc.channels import instagram_session as session
 from rsrc.channels.reddit import CLEANUP, result_line
 
 PUBLIC = "instagram-public"
@@ -55,8 +57,15 @@ def target(value):
 
 
 def register(subparsers):
-    parser = subparsers.add_parser("instagram", help="read a public Instagram post and its media")
-    read = parser.add_subparsers(dest="action", required=True).add_parser("read")
+    parser = subparsers.add_parser("instagram", help="search Instagram and read posts, media and comments")
+    actions = parser.add_subparsers(dest="action", required=True)
+    search = actions.add_parser("search", help="search posts and reels through the Instagram login in Ego Lite")
+    search.add_argument("query", metavar="QUERY")
+    search.add_argument("--limit", type=int, default=24, help="posts, 1-48 (default 24)")
+    search.add_argument("--since", type=date.fromisoformat, metavar="YYYY-MM-DD",
+                        help="drop posts published before this day (UTC)")
+    search.set_defaults(run=session.search)
+    read = actions.add_parser("read", help="read a public post and its media")
     read.add_argument("url")
     read.add_argument("--download", type=Path, metavar="DIR", help="save the media to DIR")
     read.set_defaults(run=run)

@@ -1,0 +1,90 @@
+// Ego Lite supplies taskSpace. Only the page's own GraphQL requests carry search results.
+const ORIGIN = "https://www.instagram.com";
+const GRID = "xdt_fbsearch__top_serp_graphql";
+const out = { requests: 0 };
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+let last = 0;
+
+async function pace() {
+  const wait = last + INPUT.pace_ms - Date.now();
+  if (wait > 0) await sleep(wait);
+  last = Date.now();
+  out.requests++;
+}
+
+async function ready(page) {
+  Object.assign(out, await page.evaluate(() => ({
+    status: performance.getEntriesByType("navigation")[0]?.responseStatus ?? null,
+    path: location.pathname,
+    signed_in: location.origin === "https://www.instagram.com" && /(?:^|;\s*)ds_user_id=\d+/.test(document.cookie),
+    blocked: Boolean(document.querySelector('iframe[src*="captcha"]')),
+  })));
+  return out.signed_in && !out.blocked && (!out.status || out.status === 200) &&
+    !/^\/(auth_platform\/recaptcha|challenge|accounts\/login)\//.test(out.path);
+}
+
+async function search(page) {
+  const pending = new Map();
+  const answers = [];
+  out.search = [];
+  async function next() {
+    const deadline = Date.now() + 15000;
+    while (Date.now() < deadline && await ready(page)) {
+      for (const { method, params } of await page.events()) {
+        const { requestId, response } = params;
+        if (method === "Network.responseReceived" && response.url.split("?")[0] === ORIGIN + "/api/graphql") {
+          if ([401, 403, 429].includes(response.status)) return { status: response.status };
+          pending.set(requestId, response.status);
+        }
+        if (method !== "Network.loadingFinished" || !pending.has(requestId)) continue;
+        const status = pending.get(requestId);
+        pending.delete(requestId);
+        try {
+          const reply = await page.cdp("Network.getResponseBody", { requestId });
+          const text = reply.base64Encoded ? Buffer.from(reply.body, "base64").toString("utf8") : reply.body;
+          if (!text.includes(GRID)) continue;
+          const { data } = JSON.parse(text);
+          const viewer = data?.xdt_viewer?.user?.id ? { user: { id: true } } : null;
+          answers.push({ status, body: { data: { xdt_viewer: viewer, [GRID]: data?.[GRID] } } });
+        } catch {
+          // Other GraphQL requests can finish without a readable body.
+        }
+      }
+      if (answers.length) return answers.shift();
+      await sleep(250);
+    }
+  }
+  const first = await next();
+  if (!first) return;
+  out.search.push(first);
+  const data = first.body?.data;
+  const grid = data?.[GRID];
+  if (first.status !== 200 || !data?.xdt_viewer || !grid?.page_info?.has_next_page || !Array.isArray(grid.edges)) return;
+  const codes = new Set(grid.edges.flatMap(edge => edge?.node?.items || []).map(item => item?.code));
+  if (codes.size >= INPUT.limit || !codes.size || codes.has(undefined)) return;
+  if (!answers.length) {
+    await pace();
+    if (!await ready(page)) return;
+    await page.mouse.move(640, 480);
+    await page.mouse.wheel(0, 4000);
+  }
+  const second = await next();
+  if (second) out.search.push(second);
+  else out.stalled = true;
+}
+
+const task = await taskSpace(INPUT.space);
+try {
+  const page = task.page("p1");
+  if (INPUT.action === "search") await page.cdp("Network.enable");
+  await pace();
+  await page.goto(INPUT.url || ORIGIN + "/", { timeout: 30000 });
+  if (await ready(page) && INPUT.action === "search") await search(page);
+} finally {
+  await task.finish({ keep: [] });
+}
+const fields = ["requests", "status", "path", "blocked", "signed_in", "stalled", "search", "body", "data",
+  "xdt_viewer", "user", "id", GRID, "edges", "node", "items", "page_info", "has_next_page", "pk", "code",
+  "taken_at", "username", "caption", "text", "like_count", "comment_count", "view_count", "play_count",
+  "product_type", "media_type", "like_and_view_counts_disabled"];
+console.log("RSRC_INSTAGRAM " + JSON.stringify(out, fields));
