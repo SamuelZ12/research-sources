@@ -87,8 +87,11 @@ class Searcher(search.Searcher):
 
     def __enter__(self):
         lock_path = self.state_path.with_name("x-browser.lock")
-        lock_path.parent.mkdir(parents=True, exist_ok=True)
-        self.lock = lock_path.open("a")
+        try:
+            lock_path.parent.mkdir(parents=True, exist_ok=True)
+            self.lock = lock_path.open("a")
+        except OSError:
+            raise CookieError("Cannot open the X browser lock. Check write access to ~/.cache/rsrc.") from None
         try:
             deadline = self.client._clock() + 60
             while True:
@@ -110,12 +113,21 @@ class Searcher(search.Searcher):
 
     def __exit__(self, typ, value, tb):
         try:
-            if self.cleanup_needed:
-                execute(f"const space = (await listTaskSpaces()).find(s => s.name === {json.dumps(self.space)});"
-                        "if (space?.ownership === 'agent') {"
-                        " const task = await taskSpace(space.id); await task.finish({keep: []}); }")
+            self.cleanup(typ, value, tb)
+        except (HttpError, CookieError, OSError):
+            limited = isinstance(value, BrowserError) and value.retry_at
+            reserved = self.paused_until and (value is None or isinstance(value, ReserveReached))
+            if not (limited or reserved):
+                raise
+            self.notes.append("Could not finish X browser cleanup after the rate limit.")
         finally:
             self.lock.close()
+
+    def cleanup(self, *args):
+        if self.cleanup_needed:
+            execute(f"const space = (await listTaskSpaces()).find(s => s.name === {json.dumps(self.space)});"
+                    "if (space?.ownership === 'agent') {"
+                    " const task = await taskSpace(space.id); await task.finish({keep: []}); }")
 
     def check_rate(self, data):
         self.paused_until = account.reset_time(data)
@@ -194,12 +206,9 @@ class ChromeSearcher(Searcher):
         self.environ = environ
         self.tab = None
 
-    def __exit__(self, *args):
-        try:
-            if self.tab:
-                self.tab.__exit__(*args)
-        finally:
-            self.lock.close()
+    def cleanup(self, *args):
+        if self.tab:
+            self.tab.__exit__(*args)
 
     def evaluate(self, script, config):
         if self.tab is None:

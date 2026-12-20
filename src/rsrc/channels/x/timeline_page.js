@@ -34,7 +34,8 @@ async ({handle,limit,maxRequests,reserve,application,ops}) => {
     if (name === "UserByScreenName" && doc.data && typeof doc.data === "object" && !Array.isArray(doc.data)
         && !Object.keys(doc.data).length) throw Error("no_account");
     if (!doc.data?.user?.result) throw Error("upstream_error");
-    if (rate?.remaining == null || (current.remaining != null && current.remaining < rate.remaining)) rate = current;
+    if (!rate || rate.remaining === null || (current.remaining !== null && current.remaining < rate.remaining))
+      rate = current;
     return doc.data.user.result;
   }
   try {
@@ -57,7 +58,10 @@ async ({handle,limit,maxRequests,reserve,application,ops}) => {
     }
     const tweets = new Map();
     let cursor;
-    while (requests < maxRequests) {
+    while (true) {
+      if (rate.remaining !== null && rate.remaining <= reserve)
+        return {account, rate, tweets: [...tweets.values()], requests, truncated: "rate_limited"};
+      if (requests >= maxRequests) break;
       const vars = {userId:u.rest_id,count:Math.min(100,limit-tweets.size),includePromotedContent:false,
         withQuickPromoteEligibilityTweetFields:true,withVoice:true};
       if (cursor) vars.cursor = cursor;
@@ -97,8 +101,6 @@ async ({handle,limit,maxRequests,reserve,application,ops}) => {
       if (!recognized || (!tweets.size && end && legacy.statuses_count !== 0)) throw Error("upstream_error");
       if (tweets.size >= limit || end) return {account, rate, tweets:[...tweets.values()],requests};
       if (next === cursor) throw Error("upstream_error");
-      if (rate.remaining != null && rate.remaining <= reserve && rate.reset > Date.now() / 1000)
-        return {account, rate, tweets: [...tweets.values()], requests, truncated: "rate_limited"};
       cursor = next;
     }
     if (tweets.size) return {account, rate, tweets: [...tweets.values()], requests, capped: true};

@@ -113,3 +113,21 @@ def test_interrupted_search_closes_tab(run_x, monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         run_x(["search", "news"], None)
     tab.__exit__.assert_called_once()
+
+
+@pytest.mark.parametrize("action", ["search", "timeline"])
+def test_cleanup_failure_preserves_reserve_result(run_x, monkeypatch, action):
+    connection.save({}, ADDRESS, False)
+    tab = MagicMock()
+    tab.evaluate.return_value = {"requests": 2, "rate": {"remaining": 5}, "tweets": [], "cursor": None,
+                                 "account": {"rest_id": "123", "core": {"screen_name": "sama"}},
+                                 "truncated": "rate_limited"}
+    tab.__exit__.side_effect = chrome.ChromeError("disconnected")
+    factory = MagicMock()
+    factory.return_value.__enter__.return_value = tab
+    monkeypatch.setattr(chrome, "Tab", factory)
+    windows = ["--since", "2026-01-01", "--until", "2026-02-01"] if action == "search" else []
+    _, doc, _ = run_x([action, "sama", *windows], None)
+    assert doc["ok"] and doc["meta"]["truncated"] == "rate_limited"
+    assert "cleanup" in doc["meta"]["notes"][0]
+    tab.evaluate.assert_called_once()

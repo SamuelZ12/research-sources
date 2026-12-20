@@ -197,7 +197,7 @@ def test_invalid_browser_json_returns_upstream_error(run_x, monkeypatch):
 @pytest.mark.parametrize("action", ["search", "timeline"])
 @pytest.mark.parametrize("limited,remaining,reset,retry", [
     (True, 0, 600, "00:10"), (True, None, None, "00:15"), (True, 0, 86400, "01:00"),
-    (False, 5, 600, "00:10"), (False, 6, 600, None),
+    (False, 5, 600, "00:10"), (False, 5, None, "00:15"), (False, 6, 600, None),
 ])
 def test_browser_account_pause(run_x, monkeypatch, action, limited, remaining, reset, retry):
     now = 1893456000
@@ -248,3 +248,24 @@ def test_browser_search_keeps_low_budget_page_without_starting_next_window(run_x
                        "--until", "2026-02-01"], None)
     assert doc["ok"] and doc["meta"]["truncated"] == "rate_limited"
     assert doc["meta"]["attempts"][0]["requests"] == 2 and len(scripts) == 2
+
+
+@pytest.mark.parametrize("backend", ["x-chrome", "x-browser"])
+def test_unavailable_lock_stops_browser(run_x, backend):
+    (Path.home() / ".cache").mkdir(exist_ok=True)
+    (Path.home() / ".cache/rsrc").touch()
+    code, doc, _ = run_x(["search", "q", "--backend", backend], None)
+    assert code == 2 and doc["error"]["code"] == "config"
+    assert "write access" in doc["error"]["message"] and not doc["meta"]["attempts"]
+
+
+def test_cleanup_failure_keeps_rate_limit(run_x, monkeypatch):
+    def execute(script):
+        if script.startswith("const INPUT"):
+            return ['RSRC_X {"error":"rate_limited"}']
+        raise browser.BrowserError("blocked", "cleanup failed")
+    monkeypatch.setattr(browser, "execute", execute)
+    code, doc, _ = run_x(["search", "q", "--backend", "x-browser"], None)
+    assert code == 1 and doc["error"]["code"] == "rate_limited"
+    assert doc["meta"]["retry_at"] in doc["error"]["message"]
+    assert "cleanup" in doc["meta"]["notes"][0]

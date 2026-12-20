@@ -1,9 +1,9 @@
 """Browser commands read and update these deadlines under x-browser.lock."""
 
 import json
-import os
 import tempfile
 from math import ceil
+from pathlib import Path
 from time import gmtime, strftime, time
 
 RESERVE = 5
@@ -36,8 +36,6 @@ def reset_time(data):
     if not limited and (data.get("error") or type(remaining) is not int or remaining > RESERVE):
         return None
     if type(reset) is not int or reset <= now:
-        if not limited:
-            return None
         reset = now + 900
     return min(reset, now + MAX_PAUSE)
 
@@ -45,9 +43,10 @@ def reset_time(data):
 def save(path, backend, until):
     state = load(path)
     state[backend] = {"paused_until": until}
-    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False) as f:
-        json.dump(state, f)
-    os.replace(f.name, path)
+    with tempfile.TemporaryDirectory(dir=path.parent) as directory:
+        temp = Path(directory) / path.name
+        temp.write_text(json.dumps(state), encoding="utf-8")
+        temp.replace(path)
 
 
 def retry(until, reason):

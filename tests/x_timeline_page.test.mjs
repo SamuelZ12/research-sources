@@ -16,10 +16,10 @@ async function lookup(body, handle = "nobody", responses = [], page = "timeline_
     document: { contentType: "text/plain", querySelector: () => null },
     cookieStore: { get: async () => ({ value: "csrf" }) },
     fetch: async () => {
-      const {status = 200, remaining, reset} = responses.shift() || {};
+      const {status = 200, remaining = null, reset = null} = responses.shift() || {};
       const headers = new Headers({"content-type": "application/json"});
-      if (remaining != null) headers.set("x-rate-limit-remaining", remaining);
-      if (reset != null) headers.set("x-rate-limit-reset", reset);
+      if (remaining !== null) headers.set("x-rate-limit-remaining", remaining);
+      if (reset !== null) headers.set("x-rate-limit-reset", reset);
       return {status, ok: status === 200, headers, json: async () => bodies.shift()};
     },
     URLSearchParams, AbortSignal,
@@ -43,7 +43,7 @@ for (const status of [429, 200]) {
     const limited = {status, remaining: 0, reset: 1797800000};
     const user = {data: {user: {result: {rest_id: "123", core: {screen_name: "nobody"}}}}};
     const search = await lookup(error, null, [limited], "browser_page.js");
-    const timeline = await lookup([user, error], "nobody", [{remaining: 0, reset: 1797800100}, limited]);
+    const timeline = await lookup([user, error], "nobody", [{remaining: 10, reset: 1797800100}, limited]);
     for (const result of [search, timeline]) {
       assert.equal(result.error, "rate_limited");
       assert.deepEqual({...result.rate}, {remaining: 0, reset: 1797800000});
@@ -95,4 +95,17 @@ test("a timeline keeps the last successful page without spending the reserve", a
   assert.equal(result.requests, 3);
   assert.equal(result.truncated, "rate_limited");
   assert.equal(result.tweets.length, 4);
+});
+
+test("a low lookup budget stops before UserTweets, even without a usable reset", async () => {
+  const recorded = JSON.parse(readFileSync(new URL("fixtures/x_user_tweets_end.json", import.meta.url), "utf8"));
+  for (const reset of [null, 1, Math.floor(Date.now() / 1000) + 600]) {
+    const rate = {remaining: 5, reset};
+    const result = await lookup({data: {user: {result: recorded.UserByScreenName}}}, "aaruHQ", [rate]);
+    assert.deepEqual({...result.rate}, rate);
+    assert.equal(result.requests, 2);
+    assert.equal(result.truncated, "rate_limited");
+    assert.equal(result.account.core.screen_name, "aaruHQ");
+    assert.equal(result.tweets.length, 0);
+  }
 });
