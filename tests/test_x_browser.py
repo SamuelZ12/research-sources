@@ -247,6 +247,7 @@ def test_browser_search_keeps_low_budget_page_without_starting_next_window(run_x
     _, doc, _ = run_x(["search", "q", "--backend", "x-browser", "--since", "2026-01-01",
                        "--until", "2026-02-01"], None)
     assert doc["ok"] and doc["meta"]["truncated"] == "rate_limited"
+    assert doc["meta"]["retry_at"] == account.retry_at(reply["rate"]["reset"])
     assert doc["meta"]["attempts"][0]["requests"] == 2 and len(scripts) == 2
 
 

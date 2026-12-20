@@ -49,6 +49,10 @@ def save(path, backend, until):
         temp.replace(path)
 
 
+def retry_at(until):
+    return strftime("%Y-%m-%dT%H:%M:%SZ", gmtime(until))
+
+
 def retry(until, reason):
     retry_at = strftime("%Y-%m-%dT%H:%M:%SZ", gmtime(until))
     minutes = ceil((until - time()) / 60)

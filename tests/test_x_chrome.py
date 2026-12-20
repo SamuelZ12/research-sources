@@ -129,5 +129,6 @@ def test_cleanup_failure_preserves_reserve_result(run_x, monkeypatch, action):
     windows = ["--since", "2026-01-01", "--until", "2026-02-01"] if action == "search" else []
     _, doc, _ = run_x([action, "sama", *windows], None)
     assert doc["ok"] and doc["meta"]["truncated"] == "rate_limited"
+    assert doc["meta"]["retry_at"].endswith("Z")
     assert "cleanup" in doc["meta"]["notes"][0]
     tab.evaluate.assert_called_once()

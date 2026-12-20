@@ -50,6 +50,7 @@ Each lookup prints one JSON object. `meta.returned` counts rows, not total match
 - `meta.failed` (`x read`): `{"input", "code", "message"}` per post that could not be read. The other posts still came back. While at least one post comes back, `error` stays `null` and the exit is `0`. Only when every post fails does `error` carry the first failure (exit `1`, or `2` for `usage`). A rate limit overrides partial success: the command exits 1 and keeps the posts read so far.
 - `meta.rejected`: `{"url", "reason"}` items dropped as `blocked_page` or `url_mismatch`. Never quote them.
 - `meta.truncated: "request_cap"`: the request budget ran out. Check `error` and which items arrived before you use a partial answer.
+- `meta.truncated: "rate_limited"` (signed-in X): the account's request reserve ran out partway. The items are partial, and the next search or timeline on that account waits until `meta.retry_at`.
 - `meta.notes`: upstream notes, for example `N post(s) outside their date window dropped`. A note that a newer `rsrc` is out ends with the command that updates it: run it.
 - On a failure midway, partial results stay in `items` and are usable.
 

@@ -212,6 +212,7 @@ def _search(args, backend, ctx, max_requests) -> dict:
         run["meta"]["truncated"] = "request_cap"
     if stats.get("reserve"):
         run["meta"]["truncated"] = "rate_limited"
+        run["meta"]["retry_at"] = stats["reserve"]
         stats.setdefault("ends", []).append("X account reserve reached")
     if dropped := stats.get("dropped"):
         notes.append(f"{dropped} post(s) outside their date window dropped")
@@ -253,7 +254,7 @@ def search_posts(args, backend, client, environ, sink, notes) -> tuple[dict, boo
                                          stats, limit=args.limit):
                 sink(record)
     except browser.ReserveReached:
-        stats["reserve"] = True
+        stats["reserve"] = browser.account.retry_at(searcher.paused_until)
     except CapReached:
         capped = True
     return stats, capped
@@ -421,6 +422,8 @@ def _timeline_attempt(backend, handle, limit, remaining, ctx, input):
                 session = browser.session_for(backend, client, ctx.environ, notes)
                 author, records, meta["truncated"] = browser.timeline(session, handle, limit)
                 capped = meta["truncated"] == "request_cap"
+                if meta["truncated"] == "rate_limited":
+                    meta["retry_at"] = browser.account.retry_at(session.paused_until)
             else:
                 cookies = load_cookies(ctx.environ)
                 with client.reuse_https("x.com"):
