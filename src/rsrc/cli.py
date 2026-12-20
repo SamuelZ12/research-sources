@@ -95,7 +95,7 @@ EXAMPLES = {
     ("rednote", "search"): ("coffee", "coffee --sort latest --brief"),
     ("rednote", "read"): ('"<url-from-search>"', '"<url-from-search>" --comments 5'),
     ("instagram", "search"): ('"standing desk"', 'pottery --since 2026-01-01 --limit 5'),
-    ("instagram", "read"): ('"<post-url>"', '"<reel-url>" --download ./media'),
+    ("instagram", "read"): ('"<post-url>"', '"<reel-url>" --comments 0 --download ./media'),
     ("linkedin", "read"): ('"<post-url>"', '"<post-url>" --fields author,text'),
     ("linkedin", "profile"): ('"<profile-url>"', '"<profile-url>" --brief'),
     ("x", "connect"): ("", "--cdp http://127.0.0.1:9222"),

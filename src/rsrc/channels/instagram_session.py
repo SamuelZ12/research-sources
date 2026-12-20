@@ -130,3 +130,81 @@ def search(args, ctx):
             notes.append(f"{len(items)} of --limit {args.limit}: {why}")
     return env.envelope("instagram", "search", inputs, ego_page.BACKEND, items[:args.limit],
                         meta={"attempts": [attempt], "notes": notes}, error=env.error(*failure) if failure else None)
+
+
+def probe(ctx):
+    page, failure, attempt = _load(ctx, "check")
+    failure = failure or classify(page)
+    if failure:
+        attempt["outcome"] = failure[0]
+    return attempt, failure
+
+
+def _media_pk(code):
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    pk = 0
+    for char in code:
+        pk = pk * 64 + alphabet.index(char)
+    return str(pk)
+
+
+def _comment(row, post, pk):
+    if not str(row["pk"]).isdigit() or str(row.get("media_id", pk)) != pk:
+        raise ValueError
+    likes = row.get("comment_like_count")
+    return env.item(id=str(row["pk"]), url=post["url"], author=row["user"]["username"],
+                    published_at=_utc(row["created_at"]), text=row["text"], source="instagram",
+                    engagement={"likes": likes} if type(likes) is int else None,
+                    raw={"kind": "comment", "reply_count": row.get("child_comment_count")})
+
+
+def _read_answers(page, post, pk, comments):
+    info = page.get("info")
+    failure = classify(page, info)
+    if failure:
+        return failure
+    if not info or info["body"].get("status") != "ok":
+        return UNRECOGNIZED
+    row = info["body"]["items"][0]
+    if str(row["pk"]) != pk:
+        return "url_mismatch", "Instagram returned details for another post."
+    post.update(published_at=_utc(row["taken_at"]), engagement=_engagement(row))
+    if row.get("comments_disabled") is True:
+        return None
+    if not page.get("comments"):
+        return UNRECOGNIZED
+    for answer in page["comments"]:
+        failure = classify(page, answer)
+        if failure:
+            return failure
+        body = answer["body"]
+        if body.get("status") != "ok" or not isinstance(body.get("comments"), list):
+            return UNRECOGNIZED
+        for row in body["comments"]:
+            comment = _comment(row, post, pk)
+            comments.setdefault(comment["id"], comment)
+    return None
+
+
+def enrich(ctx, items, requested, attempts, notes):
+    post = items[0]
+    pk = _media_pk(post["id"])
+    limit = 20 if requested is None else requested
+    page, failure, attempt = _load(ctx, "read", pk=pk, comments=limit)
+    attempts.append(attempt)
+    comments = {}
+    if not failure:
+        try:
+            failure = _read_answers(page, post, pk, comments)
+        except INVALID:
+            failure = UNRECOGNIZED
+    items.extend(list(comments.values())[:limit])
+    if failure:
+        attempt["outcome"] = failure[0]
+        if requested is None and failure[0] in ("auth_failed", "blocked"):
+            notes.append("Comments need an Instagram login in Ego Lite. " + failure[1])
+            return None
+        return env.error(*failure)
+    if len(comments) < limit:
+        notes.append(f"{len(comments)} of --comments {limit}: Instagram returned fewer top-level comments")
+    return None

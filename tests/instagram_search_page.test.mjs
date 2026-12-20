@@ -72,3 +72,33 @@ test("redirects, missing viewer and rate limits stop before a wheel", async () =
   assert.equal(out.search[0].body.data.xdt_viewer, null);
   assert.equal((await run(search, { graphql: 429 })).out.search[0].status, 429);
 });
+
+const read = { action: "read", pk: "4022572021388276736", comments: 4 };
+const info = `/api/v1/media/${read.pk}/info/`;
+const comments = `/api/v1/media/${read.pk}/comments/?can_support_threading=true&permalink_enabled=false`;
+
+test("read follows next_min_id even with has_more_comments false, without exposing cursors", async () => {
+  const { out, calls } = await run(read, { fetch(url, options) {
+    assert.equal(options.headers["X-IG-App-ID"], "936619743392459");
+    assert.equal(options.headers["X-Requested-With"], "XMLHttpRequest");
+    const body = url === info ? fixture.info : structuredClone(fixture.comments);
+    if (url.includes("min_id=")) body.comments[0].pk = "4";
+    return { status: 200, url: origin + url, text: () => JSON.stringify(body) };
+  } });
+  assert.deepEqual(calls, [origin + "/", info, comments, comments + "&min_id=cursor"]);
+  assert.equal(out.comments.length, 2);
+  assert.equal(out.comments[0].body.comments[0].pk, "18112104113193710");
+  assert.doesNotMatch(JSON.stringify(out), /cursor/);
+});
+
+test("no media fetch on sign-out, login check or challenge; no comments after 429", async () => {
+  for (const options of [{ cookie: "" }, { path: "/challenge/" }]) {
+    assert.deepEqual((await run(read, options)).calls, [origin + "/"]);
+  }
+  const check = await run({ action: "check" });
+  assert.deepEqual(check.calls, [origin + "/"]);
+  assert.equal(check.out.signed_in, true);
+  const limited = await run(read, { fetch: () => ({ status: 429, url: origin + info }) });
+  assert.deepEqual(limited.calls, [origin + "/", info]);
+  assert.equal(limited.out.info.status, 429);
+});

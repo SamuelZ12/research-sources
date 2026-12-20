@@ -68,6 +68,8 @@ def register(subparsers):
     read = actions.add_parser("read", help="read a public post and its media")
     read.add_argument("url")
     read.add_argument("--download", type=Path, metavar="DIR", help="save the media to DIR")
+    read.add_argument("--comments", type=int, help="top-level comments, 0-100 (default: try 20 if signed in to "
+                        "Instagram in Ego Lite; 0 skips the login)")
     read.set_defaults(run=run)
 
 
@@ -288,6 +290,8 @@ def _download(ctx, media, directory, identity):
 
 
 def run(args, ctx):
+    if args.comments is not None and not 0 <= args.comments <= 100:
+        return env.usage("instagram", "read", "--comments must be between 0 and 100")
     match = target(args.url)
     if not match:
         return env.usage("instagram", "read", "Supply an instagram.com post or reel URL.")
@@ -314,5 +318,7 @@ def run(args, ctx):
     else:
         error = None
     attempts.append(env.attempt(backend, error["code"] if error else "ok", requests, env.elapsed_ms(started)))
-    return env.envelope("instagram", "read", {"url": url}, FASTDL if items else backend, items,
+    if items and args.comments != 0:
+        error = session.enrich(ctx, items, args.comments, attempts, notes)
+    return env.envelope("instagram", "read", {"url": url, "comments": args.comments}, FASTDL if items else backend, items,
                         error=error, meta={"attempts": attempts, "notes": notes})

@@ -73,18 +73,65 @@ async function search(page) {
   else out.stalled = true;
 }
 
+async function media(page, path) {
+  await pace();
+  if (!await ready(page)) return null;
+  const answer = await page.evaluate(async url => {
+    let status = null, path = "";
+    try {
+      const response = await fetch(url, { mode: "same-origin", headers: {
+        "X-IG-App-ID": "936619743392459", "X-Requested-With": "XMLHttpRequest",
+      } });
+      status = response.status;
+      path = new URL(response.url).pathname;
+      return { status, path, body: JSON.parse(await response.text()) };
+    } catch {
+      return { status, path, body: null };
+    }
+  }, `/api/v1/media/${INPUT.pk}/${path}`);
+  if (!await ready(page)) return null;
+  return answer;
+}
+
+async function read(page) {
+  out.info = await media(page, "info/");
+  const item = out.info?.body?.items?.[0];
+  if (out.info?.status !== 200 || out.info.body?.status !== "ok" || item?.pk !== INPUT.pk || item.comments_disabled) return;
+  out.comments = [];
+  const ids = new Set(), cursors = new Set();
+  const query = new URLSearchParams({ can_support_threading: "true", permalink_enabled: "false" });
+  while (ids.size < INPUT.comments && out.comments.length < 10) {
+    const answer = await media(page, `comments/?${query}`);
+    if (!answer) return;
+    out.comments.push(answer);
+    const body = answer.body;
+    if (answer.status !== 200 || body?.status !== "ok" || !Array.isArray(body.comments)) return;
+    const before = ids.size;
+    for (const row of body.comments) if (row?.pk) ids.add(row.pk);
+    // Instagram can send has_more_comments: false alongside next_min_id.
+    const cursor = body.next_min_id;
+    if (ids.size === before || !cursor || cursors.has(cursor)) return;
+    cursors.add(cursor);
+    query.set("min_id", cursor);
+  }
+}
+
 const task = await taskSpace(INPUT.space);
 try {
   const page = task.page("p1");
   if (INPUT.action === "search") await page.cdp("Network.enable");
   await pace();
   await page.goto(INPUT.url || ORIGIN + "/", { timeout: 30000 });
-  if (await ready(page) && INPUT.action === "search") await search(page);
+  if (await ready(page)) {
+    if (INPUT.action === "search") await search(page);
+    if (INPUT.action === "read") await read(page);
+  }
 } finally {
   await task.finish({ keep: [] });
 }
 const fields = ["requests", "status", "path", "blocked", "signed_in", "stalled", "search", "body", "data",
   "xdt_viewer", "user", "id", GRID, "edges", "node", "items", "page_info", "has_next_page", "pk", "code",
   "taken_at", "username", "caption", "text", "like_count", "comment_count", "view_count", "play_count",
-  "product_type", "media_type", "like_and_view_counts_disabled"];
+  "product_type", "media_type", "like_and_view_counts_disabled", "info", "comments", "comments_disabled",
+  "created_at", "comment_like_count", "child_comment_count", "media_id", "message"];
 console.log("RSRC_INSTAGRAM " + JSON.stringify(out, fields));
