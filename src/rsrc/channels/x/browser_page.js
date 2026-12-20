@@ -20,7 +20,9 @@ async ({path, variables, application, features, id}) => {
   } catch (error) {
     return {error: error.name === "TimeoutError" ? "timeout" : "blocked"};
   }
-  if (response.status === 429) return {error: "rate_limited"};
+  /* RATE */
+  const rate = readRate(response);
+  if (response.status === 429) return {error: "rate_limited", rate};
   if (response.headers.get("content-type")?.includes("html")) return {error: "blocked"};
   if ([401, 403].includes(response.status)) return {error: "auth_failed"};
   if (response.status === 404) return {error: "query_id_rejected"};
@@ -29,7 +31,7 @@ async ({path, variables, application, features, id}) => {
   const doc = await response.json();
   if (doc.errors?.length) {
     const codes = doc.errors.map(e => Number(e.code));
-    if (codes.includes(88)) return {error: "rate_limited"};
+    if (codes.includes(88)) return {error: "rate_limited", rate};
     if (codes.some(c => [32,89,215].includes(c))) return {error: "auth_failed"};
     if ([200,400,422].includes(response.status) && doc.errors.every(e =>
       e.extensions?.code === "GRAPHQL_VALIDATION_FAILED" ||
@@ -61,5 +63,5 @@ async ({path, variables, application, features, id}) => {
       if (!c?.itemContent && !c?.items?.length) unreadable = true;
     }
   }
-  return tweets.length || (recognized && !unreadable) ? {tweets, cursor} : {error: "upstream_error"};
+  return tweets.length || (recognized && !unreadable) ? {tweets, cursor, rate} : {error: "upstream_error"};
 }

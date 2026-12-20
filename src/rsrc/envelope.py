@@ -6,7 +6,7 @@ ERROR_CODES = frozenset({"usage", "config", "auth_failed", "rate_limited", "bloc
                          "not_found", "upstream_error", "network_error", "timeout"})
 ITEM_KEYS = ("id", "url", "title", "author", "published_at", "text", "source", "engagement", "raw")
 META_KEYS = ("attempts", "sources", "rejected", "failed", "truncated", "notes")
-OPTIONAL_META_KEYS = ("matches", "estimated_matches", "readable_comments", "storefront_review_count")
+OPTIONAL_META_KEYS = ("retry_at", "matches", "estimated_matches", "readable_comments", "storefront_review_count")
 
 
 def item(**fields) -> dict:

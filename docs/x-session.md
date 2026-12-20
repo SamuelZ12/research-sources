@@ -6,7 +6,9 @@ All signed-in X backends act as your X account, including on timelines. Keep acc
 
 ## Ego Lite
 
-To use the X account already signed in to [Ego Lite](https://lite.ego.app/), run `rsrc x search --backend x-browser "Claude Code" --limit 10`. Cookies stay in the browser. Select this backend alone, allow at least two requests for a search, and wait for one browser X command to finish before starting another.
+To use the X account already signed in to [Ego Lite](https://lite.ego.app/), run `rsrc x search --backend x-browser "Claude Code" --limit 10`. Cookies stay in the browser. Select this backend alone and allow at least two requests for a search.
+
+Browser searches and timelines run one at a time across sessions. Each waits up to 60 seconds for the previous command. When X limits a browser backend or reports five or fewer requests left, `rsrc` pauses that backend until reset (15 minutes if unknown, at most one hour). A paused command returns `rate_limited` without opening the browser. Run it again after `meta.retry_at` (UTC).
 
 ## Cookie pair
 

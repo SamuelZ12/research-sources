@@ -4,7 +4,7 @@ import uuid
 from pathlib import Path
 
 from rsrc import chrome, ego
-from rsrc.channels.x import connection, search
+from rsrc.channels.x import account, connection, search
 from rsrc.channels.x.timeline import account_missing, profile_record
 from rsrc.channels.x.auth import CookieError
 from rsrc.http import CapReached, HttpError
@@ -13,16 +13,20 @@ SCRIPT = Path(__file__).with_suffix(".js")
 MESSAGES = {
     "auth_failed": "Ego Lite has no usable X login. Open X in Ego Lite and sign in.",
     "blocked": "X blocked access or requested verification in Ego Lite. Stop here.",
-    "rate_limited": "X rate limited this account. Stop here.",
     "upstream_error": "X returned an unrecognized SearchTimeline response.",
     "timeout": "Ego Lite timed out. The search may have reached X.",
 }
 
 
 class BrowserError(HttpError):
-    def __init__(self, code, message):
+    def __init__(self, code, message, retry_at=None):
         super().__init__(message)
         self.code = code
+        self.retry_at = retry_at
+
+
+class ReserveReached(Exception):
+    """The previous page succeeded but another page would spend the reserve."""
 
 
 def program(path):
@@ -31,6 +35,7 @@ def program(path):
 
 def page_program(path):
     source = path.with_name(path.stem + "_page.js").read_text(encoding="utf-8")
+    source = source.replace("/* RATE */", SCRIPT.with_name("rate.js").read_text(encoding="utf-8"))
     return source.replace("/* PROJECT_TWEET */", SCRIPT.with_name("project_tweet.js").read_text(encoding="utf-8"))
 
 
@@ -70,34 +75,76 @@ class Searcher(search.Searcher):
     messages = MESSAGES
     page_size = search.PAGE_SIZE
 
-    def __init__(self, client, environ):
+    def __init__(self, client, environ, notes=None):
         super().__init__(client, None, search.query_id_cache(environ))
         self.space = "rsrc X search " + uuid.uuid4().hex
         self.cleanup_needed = False
         self.first = True
+        self.notes = notes if notes is not None else []
         self.lock = None
+        self.state_path = Path.home() / ".cache/rsrc/x-account.json"
+        self.paused_until = None
 
     def __enter__(self):
-        lock_path = Path.home() / ".cache/rsrc/x-browser.lock"
-        lock_path.parent.mkdir(parents=True, exist_ok=True)
-        self.lock = lock_path.open("a")
+        lock_path = self.state_path.with_name("x-browser.lock")
         try:
-            _lock(self.lock)
-        except (BlockingIOError, PermissionError):  # fcntl, msvcrt
+            lock_path.parent.mkdir(parents=True, exist_ok=True)
+            self.lock = lock_path.open("a")
+        except OSError:
+            raise CookieError("Cannot open the X browser lock. Check write access to ~/.cache/rsrc.") from None
+        try:
+            deadline = self.client._clock() + 60
+            while True:
+                try:
+                    _lock(self.lock)
+                    break
+                except (BlockingIOError, PermissionError):
+                    left = deadline - self.client._clock()
+                    if left <= 0:
+                        raise CookieError("another X browser command is still running; wait for it to finish") from None
+                    self.client._sleep(min(1, left))
+            if until := account.deadline(self.state_path, self.backend):
+                retry_at, message = account.retry(until, "X account paused. No request was sent.")
+                raise BrowserError("rate_limited", message, retry_at)
+        except BaseException:
             self.lock.close()
-            raise CookieError("another X browser command is still running; wait for it to finish") from None
+            raise
         return self
 
     def __exit__(self, typ, value, tb):
         try:
-            if self.cleanup_needed:
-                execute(f"const space = (await listTaskSpaces()).find(s => s.name === {json.dumps(self.space)});"
-                        "if (space?.ownership === 'agent') {"
-                        " const task = await taskSpace(space.id); await task.finish({keep: []}); }")
+            self.cleanup(typ, value, tb)
+        except (HttpError, CookieError, OSError):
+            limited = isinstance(value, BrowserError) and value.retry_at
+            reserved = self.paused_until and (value is None or isinstance(value, ReserveReached))
+            if not (limited or reserved):
+                raise
+            self.notes.append("Could not finish X browser cleanup after the rate limit.")
         finally:
             self.lock.close()
 
+    def cleanup(self, *args):
+        if self.cleanup_needed:
+            execute(f"const space = (await listTaskSpaces()).find(s => s.name === {json.dumps(self.space)});"
+                    "if (space?.ownership === 'agent') {"
+                    " const task = await taskSpace(space.id); await task.finish({keep: []}); }")
+
+    def check_rate(self, data):
+        self.paused_until = account.reset_time(data)
+        if not self.paused_until:
+            return
+        try:
+            account.save(self.state_path, self.backend, self.paused_until)
+        except OSError:
+            self.notes.append("Could not save the X account pause for other sessions.")
+        if not data.get("error"):
+            return
+        retry_at, message = account.retry(self.paused_until, "X rate limited this account.")
+        raise BrowserError("rate_limited", message, retry_at)
+
     def _fetch(self, query, product, cursor, query_id, count):
+        if self.paused_until:
+            raise ReserveReached()
         cost = 2 if self.first else 1
         if self.client.requests_made + cost > self.client.max_requests:
             if self.first:
@@ -117,6 +164,7 @@ class Searcher(search.Searcher):
         self.first = False
         if data.get("dispatched") is False:
             self.client.requests_made -= 1
+        self.check_rate(data)
         if data.get("handedOff"):
             self.cleanup_needed = False
             raise BrowserError("blocked", "Complete the X verification in the Ego Lite page handed to you.")
@@ -154,15 +202,11 @@ class ChromeSearcher(Searcher):
     }
 
     def __init__(self, client, environ, notes):
-        super().__init__(client, environ)
+        super().__init__(client, environ, notes)
         self.environ = environ
-        self.notes = notes
         self.tab = None
 
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *args):
+    def cleanup(self, *args):
         if self.tab:
             self.tab.__exit__(*args)
 
@@ -186,7 +230,7 @@ class ChromeSearcher(Searcher):
 def session_for(backend, client, environ, notes):
     if backend == "x-chrome":
         return ChromeSearcher(client, environ, notes)
-    return Searcher(client, environ)
+    return Searcher(client, environ, notes)
 
 
 def timeline(session, handle, limit):
@@ -196,7 +240,8 @@ def timeline(session, handle, limit):
             raise CookieError("x-chrome needs --max-requests 3 or higher for navigation, lookup and timeline")
         raise CapReached("Browser timeline needs navigation, lookup and a timeline page")
     with session:
-        config = dict(handle=handle, limit=limit, maxRequests=client.max_requests, space=session.space, application=search.BEARER,
+        config = dict(reserve=account.RESERVE, handle=handle, limit=limit, maxRequests=client.max_requests,
+                      space=session.space, application=search.BEARER,
                       ops=json.loads(SCRIPT.with_name("timeline_ops.json").read_text(encoding="utf-8")))
         client.requests_made = client.max_requests
         try:
@@ -205,6 +250,7 @@ def timeline(session, handle, limit):
             client.requests_made = 0
             raise
         client.requests_made = data["requests"]
+        session.check_rate(data)
         if data.get("handedOff"):
             session.cleanup_needed = False
             raise BrowserError("blocked", "Complete the X verification in the Ego Lite page handed to you.")
@@ -220,5 +266,5 @@ def timeline(session, handle, limit):
             if entry.get("reposted_by"):
                 record["reposted_by"] = entry["reposted_by"]
             rows.append(record)
-        account = profile_record(data["account"])
-        return account, rows, data.get("capped", False)
+        truncated = "request_cap" if data.get("capped") else data.get("truncated")
+        return profile_record(data["account"]), rows, truncated

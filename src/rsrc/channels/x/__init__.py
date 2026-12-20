@@ -202,12 +202,18 @@ def _search(args, backend, ctx, max_requests) -> dict:
                                        lambda record: items.append(to_item(record)), notes)
     except (UsageError, CookieError, HttpError) as e:
         code = error_code(e)
+        if isinstance(e, browser.BrowserError) and e.retry_at:
+            run["meta"]["retry_at"] = e.retry_at
         # Usage and cookie errors happen before any request: no backend call to report.
         attempts = [] if code in ("usage", "config") else [_attempt(backend, code, client, started)]
         return {**run, "outcome": code, "attempts": attempts, "error": env.error(code, str(e))}
     outcome = "ok" if items else "no_results"
     if capped:
         run["meta"]["truncated"] = "request_cap"
+    if stats.get("reserve"):
+        run["meta"]["truncated"] = "rate_limited"
+        run["meta"]["retry_at"] = stats["reserve"]
+        stats.setdefault("ends", []).append("X account reserve reached")
     if dropped := stats.get("dropped"):
         notes.append(f"{dropped} post(s) outside their date window dropped")
     if args.limit and len(items) < args.limit:
@@ -247,6 +253,8 @@ def search_posts(args, backend, client, environ, sink, notes) -> tuple[dict, boo
             for record in search.collect(searcher, windowed, per_window, "Top" if args.top else "Latest",
                                          stats, limit=args.limit):
                 sink(record)
+    except browser.ReserveReached:
+        stats["reserve"] = browser.account.retry_at(searcher.paused_until)
     except CapReached:
         capped = True
     return stats, capped
@@ -400,6 +408,7 @@ def _timeline_attempt(backend, handle, limit, remaining, ctx, input):
                     min_interval=1 if backend == FX_BACKEND else 0)
     notes = []
     posts, account, error, capped = [], None, None, False
+    meta = {"notes": notes}
     started = time.monotonic()
     try:
         if backend == FX_BACKEND:
@@ -411,7 +420,10 @@ def _timeline_attempt(backend, handle, limit, remaining, ctx, input):
         else:
             if backend in ("x-chrome", "x-browser"):
                 session = browser.session_for(backend, client, ctx.environ, notes)
-                author, records, capped = browser.timeline(session, handle, limit)
+                author, records, meta["truncated"] = browser.timeline(session, handle, limit)
+                capped = meta["truncated"] == "request_cap"
+                if meta["truncated"] == "rate_limited":
+                    meta["retry_at"] = browser.account.retry_at(session.paused_until)
             else:
                 cookies = load_cookies(ctx.environ)
                 with client.reuse_https("x.com"):
@@ -425,8 +437,10 @@ def _timeline_attempt(backend, handle, limit, remaining, ctx, input):
             error = env.error("upstream_error", "Timeline reached the request cap before completion")
     except (HttpError, CookieError) as e:
         error = env.error(e.code, str(e))
+        if isinstance(e, browser.BrowserError) and e.retry_at:
+            meta["retry_at"] = e.retry_at
     outcome = error["code"] if error else "ok" if posts or account else "no_results"
-    meta = {"attempts": [_attempt(backend, outcome, client, started)], "notes": notes}
+    meta["attempts"] = [_attempt(backend, outcome, client, started)]
     if capped:
         meta["truncated"] = "request_cap"
     if posts and not account and not error:

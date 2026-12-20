@@ -39,7 +39,15 @@ def test_page_failure_stops_default_backend(run_x, monkeypatch, action, fault):
     factory.return_value.__enter__.return_value = tab
     monkeypatch.setattr(chrome, "Tab", factory)
     code, doc, _ = run_x([action, "sama"], None)
-    assert code and doc["error"] == {"code": fault, "message": browser.ChromeSearcher.messages[fault]}
+    assert code and doc["error"]["code"] == fault
+    if fault == "rate_limited":
+        assert doc["meta"]["retry_at"] in doc["error"]["message"]
+        code, paused, _ = run_x([action, "sama"], None)
+        assert code == 1 and paused["meta"]["retry_at"] == doc["meta"]["retry_at"]
+        assert paused["meta"]["attempts"][0]["requests"] == 0
+        factory.assert_called_once()
+    else:
+        assert doc["error"]["message"] == browser.ChromeSearcher.messages[fault]
     assert not doc["ok"] and doc["backend"] == "x-chrome"
     tab.__exit__.assert_called_once()
     tab.navigate.assert_called_once_with("https://x.com/robots.txt")
@@ -105,3 +113,22 @@ def test_interrupted_search_closes_tab(run_x, monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         run_x(["search", "news"], None)
     tab.__exit__.assert_called_once()
+
+
+@pytest.mark.parametrize("action", ["search", "timeline"])
+def test_cleanup_failure_preserves_reserve_result(run_x, monkeypatch, action):
+    connection.save({}, ADDRESS, False)
+    tab = MagicMock()
+    tab.evaluate.return_value = {"requests": 2, "rate": {"remaining": 5}, "tweets": [], "cursor": None,
+                                 "account": {"rest_id": "123", "core": {"screen_name": "sama"}},
+                                 "truncated": "rate_limited"}
+    tab.__exit__.side_effect = chrome.ChromeError("disconnected")
+    factory = MagicMock()
+    factory.return_value.__enter__.return_value = tab
+    monkeypatch.setattr(chrome, "Tab", factory)
+    windows = ["--since", "2026-01-01", "--until", "2026-02-01"] if action == "search" else []
+    _, doc, _ = run_x([action, "sama", *windows], None)
+    assert doc["ok"] and doc["meta"]["truncated"] == "rate_limited"
+    assert doc["meta"]["retry_at"].endswith("Z")
+    assert "cleanup" in doc["meta"]["notes"][0]
+    tab.evaluate.assert_called_once()
