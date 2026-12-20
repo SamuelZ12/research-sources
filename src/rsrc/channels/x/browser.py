@@ -31,6 +31,7 @@ def program(path):
 
 def page_program(path):
     source = path.with_name(path.stem + "_page.js").read_text(encoding="utf-8")
+    source = source.replace("/* RATE */", SCRIPT.with_name("rate.js").read_text(encoding="utf-8"))
     return source.replace("/* PROJECT_TWEET */", SCRIPT.with_name("project_tweet.js").read_text(encoding="utf-8"))
 
 

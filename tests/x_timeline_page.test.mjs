@@ -3,23 +3,52 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 
-const source = readFileSync(new URL("../src/rsrc/channels/x/timeline_page.js", import.meta.url), "utf8")
-  .replace("/* PROJECT_TWEET */", readFileSync(new URL("../src/rsrc/channels/x/project_tweet.js", import.meta.url), "utf8"));
-const ops = JSON.parse(readFileSync(new URL("../src/rsrc/channels/x/timeline_ops.json", import.meta.url), "utf8"));
+const script = name => readFileSync(new URL(`../src/rsrc/channels/x/${name}`, import.meta.url), "utf8");
+const ops = JSON.parse(script("timeline_ops.json"));
 
-async function lookup(body, handle = "nobody") {
+async function lookup(body, handle = "nobody", responses = [], page = "timeline_page.js") {
+  const source = script(page).replace("/* PROJECT_TWEET */", script("project_tweet.js"))
+    .replace("/* RATE */", script("rate.js"));
   const bodies = Array.isArray(body) ? [...body] : [body];
   const read = runInNewContext(`(${source})`, {
     performance: { getEntriesByType: () => [{ responseStatus: 200 }] },
     location: { origin: "https://x.com", href: "https://x.com/robots.txt" },
     document: { contentType: "text/plain", querySelector: () => null },
     cookieStore: { get: async () => ({ value: "csrf" }) },
-    fetch: async () => ({
-      status: 200, ok: true, headers: { get: () => "application/json" }, json: async () => bodies.shift(),
-    }),
+    fetch: async () => {
+      const {status = 200, remaining, reset} = responses.shift() || {};
+      const headers = new Headers({"content-type": "application/json"});
+      if (remaining != null) headers.set("x-rate-limit-remaining", remaining);
+      if (reset != null) headers.set("x-rate-limit-reset", reset);
+      return {status, ok: status === 200, headers, json: async () => bodies.shift()};
+    },
     URLSearchParams, AbortSignal,
   });
   return read({ handle, limit: 20, maxRequests: 5, application: "token", ops });
+}
+
+test("search returns the SearchTimeline budget, not zero for absent headers", async () => {
+  const doc = JSON.parse(readFileSync(new URL("fixtures/x_graphql_latest.json", import.meta.url), "utf8"));
+  const rate = {remaining: 49, reset: 1797800000};
+  const result = await lookup(doc, null, [rate], "browser_page.js");
+  assert.ok(result.tweets.length);
+  assert.deepEqual({...result.rate}, rate);
+  const missing = await lookup(doc, null, [{reset: "unknown"}], "browser_page.js");
+  assert.deepEqual({...missing.rate}, {remaining: null, reset: null});
+});
+
+for (const status of [429, 200]) {
+  test(`search and timeline return the limiting response's reset (HTTP ${status})`, async () => {
+    const error = {errors: [{code: 88}]};
+    const limited = {status, remaining: 0, reset: 1797800000};
+    const user = {data: {user: {result: {rest_id: "123", core: {screen_name: "nobody"}}}}};
+    const search = await lookup(error, null, [limited], "browser_page.js");
+    const timeline = await lookup([user, error], "nobody", [{remaining: 0, reset: 1797800100}, limited]);
+    for (const result of [search, timeline]) {
+      assert.equal(result.error, "rate_limited");
+      assert.deepEqual({...result.rate}, {remaining: 0, reset: 1797800000});
+    }
+  });
 }
 
 test("X's answers for a missing or suspended account are not_found", async () => {
@@ -36,7 +65,10 @@ test("an empty last page that repeats the bottom cursor ends the timeline", asyn
   // cursors, and its bottom cursor is the one the first page gave.
   const recorded = JSON.parse(readFileSync(new URL("fixtures/x_user_tweets_end.json", import.meta.url), "utf8"));
   const answer = result => ({ data: { user: { result } } });
-  const result = await lookup([answer(recorded.UserByScreenName), ...recorded.UserTweets.map(answer)], "aaruHQ");
+  const lowest = {remaining: 8, reset: 1797800000};
+  const result = await lookup([answer(recorded.UserByScreenName), ...recorded.UserTweets.map(answer)], "aaruHQ",
+                              [{remaining: 15}, lowest, {remaining: 10, reset: 1797800100}]);
+  assert.deepEqual({...result.rate}, lowest);
   assert.equal(result.error, undefined);
   assert.notEqual(result.capped, true);
   assert.equal(result.requests, 4);

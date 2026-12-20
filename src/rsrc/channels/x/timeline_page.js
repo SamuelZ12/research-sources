@@ -1,5 +1,7 @@
 async ({handle,limit,maxRequests,application,ops}) => {
   /* PROJECT_TWEET */
+  /* RATE */
+  let rate;
   let requests = 1;
   if (performance.getEntriesByType("navigation")[0]?.responseStatus === 429) return {error:"rate_limited",requests};
   if (location.origin === "https://x.com" && document.contentType === "text/html" &&
@@ -17,20 +19,22 @@ async ({handle,limit,maxRequests,application,ops}) => {
     const resp = await fetch("/i/api/graphql/"+op.id+"/"+name+"?"+query, {credentials:"same-origin",redirect:"error",
       cache:"no-store",signal:AbortSignal.timeout(10000), headers:{authorization:"Bearer "+application,
         "x-csrf-token":csrf.value,"x-twitter-auth-type":"OAuth2Session","x-twitter-active-user":"yes"}});
-    if (resp.status === 429) throw Error("rate_limited");
+    const current = readRate(resp);
+    if (resp.status === 429) throw Object.assign(Error("rate_limited"), {rate: current});
     if (resp.headers.get("content-type")?.includes("html")) throw Error("blocked");
     if ([401,403].includes(resp.status)) throw Error("auth_failed");
     if (!resp.ok) throw Error("upstream_error");
     const doc = await resp.json();
     if (doc.errors?.length) {
       const codes = doc.errors.map(e => Number(e.code));
-      if (codes.includes(88)) throw Error("rate_limited");
+      if (codes.includes(88)) throw Object.assign(Error("rate_limited"), {rate: current});
       if (codes.some(code => [32, 89, 215].includes(code))) throw Error("auth_failed");
       throw Error("blocked");
     }
     if (name === "UserByScreenName" && doc.data && typeof doc.data === "object" && !Array.isArray(doc.data)
         && !Object.keys(doc.data).length) throw Error("no_account");
     if (!doc.data?.user?.result) throw Error("upstream_error");
+    if (rate?.remaining == null || (current.remaining != null && current.remaining < rate.remaining)) rate = current;
     return doc.data.user.result;
   }
   try {
@@ -84,22 +88,23 @@ async ({handle,limit,maxRequests,application,ops}) => {
             const record = project(repost || tweet);
             if (!record) throw Error("upstream_error");
             tweets.set(record.rest_id,{tweet:record,reposted_by:repost?screen_name:null});
-            if (tweets.size === limit) return {account, tweets: [...tweets.values()], requests};
+            if (tweets.size === limit) return {account, rate, tweets: [...tweets.values()], requests};
           }
         }
       }
       // X ends a timeline with a page of cursors only, its bottom cursor repeating the last one (seen 2026-12-09).
       const end = !next || (next === cursor && !listed);
       if (!recognized || (!tweets.size && end && legacy.statuses_count !== 0)) throw Error("upstream_error");
-      if (tweets.size >= limit || end) return {account,tweets:[...tweets.values()],requests};
+      if (tweets.size >= limit || end) return {account, rate, tweets:[...tweets.values()],requests};
       if (next === cursor) throw Error("upstream_error");
       cursor = next;
     }
-    if (tweets.size) return {account, tweets: [...tweets.values()], requests, capped: true};
+    if (tweets.size) return {account, rate, tweets: [...tweets.values()], requests, capped: true};
     return {error: "upstream_error", requests};
   } catch (error) {
     if (["no_account", "suspended"].includes(error.message)) return {error: "not_found", reason: error.message, requests};
-    return {error:["auth_failed","rate_limited","blocked","upstream_error"].includes(error.message)
+    if (error.message === "rate_limited") return {error: "rate_limited", rate: error.rate, requests};
+    return {error:["auth_failed","blocked","upstream_error"].includes(error.message)
       ? error.message : error.name === "TimeoutError" ? "timeout" : "blocked", requests};
   }
 }
