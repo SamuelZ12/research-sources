@@ -281,3 +281,17 @@ def test_check_reports_login_failure_after_fastdl(cli_read):
 def test_limits_before_any_request(cli_read, args):
     code, out, calls = cli_read(argv=["instagram", *args])
     assert code == 2 and out["error"]["code"] == "usage" and not calls
+
+
+@pytest.mark.parametrize("message", ["challenge_required", "checkpoint_required"])
+def test_challenge_answer_stops_optional_comments(cli_read, message):
+    page = {"signed_in": True, "info": {"status": 400, "body": {"message": message, "status": "fail"}}}
+    code, out, _ = cli_read(session=page)
+    assert code == 0 and out["items"][0]["id"] == IDENTITY
+    assert out["meta"]["attempts"][-1]["outcome"] == "blocked"
+
+
+@pytest.mark.parametrize("state", [{"blocked": True}, {"path": "/accounts/login/", "signed_in": False}])
+def test_rate_limit_overrides_login_fallback(cli_read, state):
+    code, out, _ = cli_read(session={**state, "rate_limited": True})
+    assert code == 1 and out["error"]["code"] == "rate_limited"

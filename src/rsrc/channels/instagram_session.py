@@ -24,12 +24,12 @@ def _load(ctx, action, **inputs):
 
 def classify(page, answer=None):
     statuses = [page.get("status")]
-    paths = [page.get("path", "")]
+    paths = [page.get("path", "").rstrip("/") + "/"]
     if answer is not None:
         statuses.append(answer.get("status"))
-        paths.append(answer.get("path", ""))
+        paths.append(answer.get("path", "").rstrip("/") + "/")
     facts = {
-        "rate_limited": 429 in statuses,
+        "rate_limited": 429 in statuses or page.get("rate_limited") or (answer and answer.get("rate_limited")),
         "blocked": 403 in statuses or page.get("blocked") or any(
             path.startswith(("/auth_platform/recaptcha/", "/challenge/")) for path in paths),
         "signed_out": 401 in statuses or page.get("signed_in") is False or any(
@@ -38,8 +38,11 @@ def classify(page, answer=None):
     }
     if answer is not None:
         body = answer.get("body")
-        if isinstance(body, dict) and body.get("message") == "login_required":
-            facts["signed_out"] = True
+        if isinstance(body, dict):
+            if body.get("message") == "login_required":
+                facts["signed_out"] = True
+            elif body.get("message") in ("challenge_required", "checkpoint_required"):
+                facts["blocked"] = True
         if answer.get("status") != 200 or not isinstance(body, dict):
             facts["unrecognized"] = True
         elif isinstance(body.get("data"), dict) and GRID in body["data"]:

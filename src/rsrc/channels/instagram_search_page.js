@@ -3,24 +3,25 @@ const ORIGIN = "https://www.instagram.com";
 const GRID = "xdt_fbsearch__top_serp_graphql";
 const out = { requests: 0 };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-let last = 0;
 
-async function pace() {
-  const wait = last + INPUT.pace_ms - Date.now();
-  if (wait > 0) await sleep(wait);
-  last = Date.now();
+async function pace(page) {
+  if (out.requests) await sleep(INPUT.pace_ms);
+  if (page && !await ready(page)) return false;
   out.requests++;
+  return true;
 }
 
 async function ready(page) {
   Object.assign(out, await page.evaluate(() => ({
     status: performance.getEntriesByType("navigation")[0]?.responseStatus ?? null,
     path: location.pathname,
-    signed_in: location.origin === "https://www.instagram.com" && /(?:^|;\s*)ds_user_id=\d+/.test(document.cookie),
+    rate_limited: /^\/accounts\/login\/?$/.test(location.pathname) && new URLSearchParams(location.search).has("is_from_rle"),
+    signed_in: location.origin === "https://www.instagram.com" && /(?:^|;\s*)ds_user_id=\d+/.test(document.cookie) &&
+      !document.querySelector('input[type="password"], input[name="password"], input[autocomplete="current-password"]'),
     blocked: Boolean(document.querySelector('iframe[src*="captcha"]')),
   })));
-  return out.signed_in && !out.blocked && (!out.status || out.status === 200) &&
-    !/^\/(auth_platform\/recaptcha|challenge|accounts\/login)\//.test(out.path);
+  return out.signed_in && !out.rate_limited && !out.blocked && (!out.status || out.status === 200) &&
+    !/^\/(auth_platform\/recaptcha|challenge|accounts\/login)(?:\/|$)/.test(out.path);
 }
 
 async function search(page) {
@@ -39,15 +40,19 @@ async function search(page) {
         if (method !== "Network.loadingFinished" || !pending.has(requestId)) continue;
         const status = pending.get(requestId);
         pending.delete(requestId);
+        let text;
         try {
           const reply = await page.cdp("Network.getResponseBody", { requestId });
-          const text = reply.base64Encoded ? Buffer.from(reply.body, "base64").toString("utf8") : reply.body;
+          text = reply.base64Encoded ? Buffer.from(reply.body, "base64").toString("utf8") : reply.body;
+          const { data, message } = JSON.parse(text);
+          if (["challenge_required", "checkpoint_required", "login_required"].includes(message)) {
+            return { status, body: { message } };
+          }
           if (!text.includes(GRID)) continue;
-          const { data } = JSON.parse(text);
           const viewer = data?.xdt_viewer?.user?.id ? { user: { id: true } } : null;
           answers.push({ status, body: { data: { xdt_viewer: viewer, [GRID]: data?.[GRID] } } });
         } catch {
-          // Other GraphQL requests can finish without a readable body.
+          if (text?.includes(GRID)) answers.push({ status, body: null });
         }
       }
       if (answers.length) return answers.shift();
@@ -60,12 +65,19 @@ async function search(page) {
   const data = first.body?.data;
   const grid = data?.[GRID];
   if (first.status !== 200 || !data?.xdt_viewer || !grid?.page_info?.has_next_page || !Array.isArray(grid.edges)) return;
-  const codes = new Set(grid.edges.flatMap(edge => edge?.node?.items || []).map(item => item?.code));
-  if (codes.size >= INPUT.limit || !codes.size || codes.has(undefined)) return;
+  const codes = new Set();
+  for (const edge of grid.edges) {
+    const items = edge?.node?.items;
+    if (!Array.isArray(items) || !items.length) return;
+    for (const item of items) {
+      if (!item?.code) return;
+      codes.add(item.code);
+    }
+  }
+  if (codes.size >= INPUT.limit) return;
   if (!answers.length) {
-    await pace();
-    if (!await ready(page)) return;
     await page.mouse.move(640, 480);
+    if (!await pace(page)) return;
     await page.mouse.wheel(0, 4000);
   }
   const second = await next();
@@ -74,23 +86,26 @@ async function search(page) {
 }
 
 async function media(page, path) {
-  await pace();
-  if (!await ready(page)) return null;
+  if (!await pace(page)) return null;
   const answer = await page.evaluate(async url => {
-    let status = null, path = "";
+    const result = { status: null, path: "", body: null };
     try {
       const response = await fetch(url, { mode: "same-origin", headers: {
         "X-IG-App-ID": "936619743392459", "X-Requested-With": "XMLHttpRequest",
       } });
-      status = response.status;
-      path = new URL(response.url).pathname;
-      return { status, path, body: JSON.parse(await response.text()) };
+      result.status = response.status;
+      const target = new URL(response.url);
+      result.path = target.pathname;
+      result.rate_limited = /^\/accounts\/login\/?$/.test(target.pathname) && target.searchParams.has("is_from_rle");
+      result.body = JSON.parse(await response.text());
     } catch {
-      return { status, path, body: null };
+      return result;
     }
+    return result;
   }, `/api/v1/media/${INPUT.pk}/${path}`);
-  if (!await ready(page)) return null;
-  return answer;
+  if (await ready(page)) return answer;
+  if (answer.status === 429 || answer.rate_limited) out.rate_limited = true;
+  return null;
 }
 
 async function read(page) {
@@ -106,11 +121,13 @@ async function read(page) {
     out.comments.push(answer);
     const body = answer.body;
     if (answer.status !== 200 || body?.status !== "ok" || !Array.isArray(body.comments)) return;
-    const before = ids.size;
-    for (const row of body.comments) if (row?.pk) ids.add(row.pk);
+    for (const row of body.comments) {
+      if (!/^\d+$/.test(row?.pk)) return;
+      ids.add(row.pk);
+    }
     // Instagram can send has_more_comments: false alongside next_min_id.
     const cursor = body.next_min_id;
-    if (ids.size === before || !cursor || cursors.has(cursor)) return;
+    if (!cursor || cursors.has(cursor)) return;
     cursors.add(cursor);
     query.set("min_id", cursor);
   }
@@ -129,7 +146,7 @@ try {
 } finally {
   await task.finish({ keep: [] });
 }
-const fields = ["requests", "status", "path", "blocked", "signed_in", "stalled", "search", "body", "data",
+const fields = ["requests", "status", "path", "rate_limited", "blocked", "signed_in", "stalled", "search", "body", "data",
   "xdt_viewer", "user", "id", GRID, "edges", "node", "items", "page_info", "has_next_page", "pk", "code",
   "taken_at", "username", "caption", "text", "like_count", "comment_count", "view_count", "play_count",
   "product_type", "media_type", "like_and_view_counts_disabled", "info", "comments", "comments_disabled",

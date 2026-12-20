@@ -9,7 +9,7 @@ const origin = "https://www.instagram.com";
 const search = { action: "search", url: origin + "/explore/search/keyword/?q=desk", limit: 48 };
 
 async function run(input, { path = "/", cookie = "ds_user_id=123456", status = 200, results = fixture.search,
-  fetch, graphql = 200 } = {}) {
+  fetch, graphql = 200, query = "", login = false, delays = [], fetchDelay = 0, captchaAfter } = {}) {
   const calls = [], events = [], lines = [];
   let time = 5000, enabled = false, closed = false;
   function serve(id) {
@@ -25,12 +25,17 @@ async function run(input, { path = "/", cookie = "ds_user_id=123456", status = 2
       if (method === "Network.enable") enabled = true;
       else {
         assert.equal(method, "Network.getResponseBody");
-        const body = JSON.stringify(results[params.requestId] || { data: { other: true } });
+        const data = results[params.requestId] || { data: { other: true } };
+        const body = typeof data === "string" ? data : JSON.stringify(data);
         return { body: Buffer.from(body).toString("base64"), base64Encoded: true };
       }
     },
     events: () => events.splice(0),
-    evaluate: (fn, arg) => fn(arg),
+    evaluate(fn, arg) {
+      if (!arg) time += delays.shift() || 0;
+      if (arg === info) time += fetchDelay;
+      return fn(arg);
+    },
     goto(url) { calls.push([url, time]); serve("0"); },
     mouse: { move() {}, wheel() { calls.push(["wheel", time]); serve("1"); } },
   };
@@ -38,7 +43,8 @@ async function run(input, { path = "/", cookie = "ds_user_id=123456", status = 2
     INPUT: { ...input, pace_ms: 1500 }, Buffer, URL, URLSearchParams,
     taskSpace: () => ({ page: () => page, finish({ keep }) { closed = keep.length === 0; } }),
     Date: { now: () => time }, setTimeout(fn, ms) { time += ms; fn(); },
-    document: { cookie, querySelector: () => null }, location: { origin, pathname: path },
+    document: { cookie, querySelector: selector => selector.includes('input[type="password"]') ? login : calls.at(-1)?.[0] === captchaAfter },
+    location: { origin, pathname: path, search: query },
     performance: { getEntriesByType: () => [{ responseStatus: status }] },
     fetch(url, opts) { calls.push([url, time]); return fetch(url, opts); },
     console: { log: line => lines.push(line) },
@@ -78,7 +84,7 @@ const info = `/api/v1/media/${read.pk}/info/`;
 const comments = `/api/v1/media/${read.pk}/comments/?can_support_threading=true&permalink_enabled=false`;
 
 test("read follows next_min_id even with has_more_comments false, without exposing cursors", async () => {
-  const { out, calls } = await run(read, { fetch(url, options) {
+  const { out, calls } = await run(read, { delays: [0, 500], fetchDelay: 500, fetch(url, options) {
     assert.equal(options.headers["X-IG-App-ID"], "936619743392459");
     assert.equal(options.headers["X-Requested-With"], "XMLHttpRequest");
     const body = url === info ? fixture.info : structuredClone(fixture.comments);
@@ -101,4 +107,79 @@ test("no media fetch on sign-out, login check or challenge; no comments after 42
   const limited = await run(read, { fetch: () => ({ status: 429, url: origin + info }) });
   assert.deepEqual(limited.calls, [origin + "/", info]);
   assert.equal(limited.out.info.status, 429);
+});
+
+test("a malformed second search answer is not a stalled scroll", async () => {
+  const results = [fixture.search[0], '{"data":{"xdt_fbsearch__top_serp_graphql":'];
+  const { out } = await run(search, { results });
+  assert.equal(out.search[1].body, null);
+  assert.ok(!out.stalled);
+});
+
+test("empty grid with another page still scrolls", async () => {
+  const results = structuredClone(fixture.search);
+  results[0].data.xdt_fbsearch__top_serp_graphql.edges = [];
+  assert.equal((await run(search, { results })).out.search.length, 2);
+});
+
+test("a login form overrides a stale cookie; a rate-limit login retains the signal, not the URL", async () => {
+  const check = { action: "check" };
+  assert.equal((await run(check, { login: true })).out.signed_in, false);
+  const { out } = await run(check, { path: "/accounts/login/", query: "?is_from_rle&next=private" });
+  assert.equal(out.rate_limited, true);
+  assert.ok(!JSON.stringify(out).includes("private"));
+});
+
+test("a 429 survives a simultaneous captcha", async () => {
+  const { out } = await run(read, { captchaAfter: comments, fetch: url => ({
+    status: url === info ? 200 : 429, url: origin + url, text: () => JSON.stringify(fixture.info),
+  }) });
+  assert.ok(out.blocked && out.rate_limited);
+});
+
+test("a fresh cursor advances past duplicate-only comments", async () => {
+  const { out } = await run(read, { fetch(url) {
+    const body = url === info ? fixture.info : structuredClone(fixture.comments);
+    if (url.endsWith("=cursor")) body.next_min_id = "second";
+    if (url.endsWith("=second")) body.comments[0].pk = "4";
+    return { status: 200, url: origin + url, text: () => JSON.stringify(body) };
+  } });
+  assert.equal(out.comments[2].body.comments[0].pk, "4");
+});
+
+test("a later 429 stays on its comment page so earlier counts and comments survive", async () => {
+  const { out } = await run(read, { fetch: url => ({
+    status: url.includes("min_id=") ? 429 : 200, url: origin + url,
+    text: () => JSON.stringify(url === info ? fixture.info : fixture.comments),
+  }) });
+  assert.ok(!out.rate_limited);
+  assert.equal(out.comments[1].status, 429);
+});
+
+test("a slashless rate-limit login stops navigation and media reads", async () => {
+  const path = "/accounts/login", query = "?is_from_rle";
+  const navigation = await run(read, { path, query });
+  assert.ok(navigation.out.rate_limited);
+  assert.deepEqual(navigation.calls, [origin + "/"]);
+  const media = await run(read, { fetch: () => ({ status: 200, url: origin + path + query, text: () => "login" }) });
+  assert.ok(media.out.info.rate_limited);
+  assert.deepEqual(media.calls, [origin + "/", info]);
+});
+
+test("a challenge instead of a second search page is not a stall", async () => {
+  const results = [fixture.search[0], { message: "challenge_required", status: "fail" }];
+  const { out } = await run(search, { results });
+  assert.equal(out.search[1].body.message, "challenge_required");
+  assert.ok(!out.stalled);
+});
+
+test("malformed rows stop paging before the next scroll or fetch", async () => {
+  const results = structuredClone(fixture.search);
+  results[0].data.xdt_fbsearch__top_serp_graphql.edges[0].node = { new_items: [] };
+  assert.deepEqual((await run(search, { results })).calls, [search.url]);
+  const { calls } = await run(read, { fetch: url => ({
+    status: 200, url: origin + url,
+    text: () => JSON.stringify(url === info ? fixture.info : { ...fixture.comments, comments: [{}] }),
+  }) });
+  assert.deepEqual(calls, [origin + "/", info, comments]);
 });
