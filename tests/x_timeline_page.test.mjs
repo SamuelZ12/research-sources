@@ -24,7 +24,7 @@ async function lookup(body, handle = "nobody", responses = [], page = "timeline_
     },
     URLSearchParams, AbortSignal,
   });
-  return read({ handle, limit: 20, maxRequests: 5, application: "token", ops });
+  return read({ handle, reserve: 5, limit: 20, maxRequests: 5, application: "token", ops });
 }
 
 test("search returns the SearchTimeline budget, not zero for absent headers", async () => {
@@ -83,4 +83,16 @@ test("a replayed page that repeats the bottom cursor is still an error", async (
   const first = answer(recorded.UserTweets[0]);
   const result = await lookup([answer(recorded.UserByScreenName), first, first], "aaruHQ");
   assert.deepEqual({ ...result }, { error: "upstream_error", requests: 4 });
+});
+
+test("a timeline keeps the last successful page without spending the reserve", async () => {
+  const recorded = JSON.parse(readFileSync(new URL("fixtures/x_user_tweets_end.json", import.meta.url), "utf8"));
+  const answer = result => ({ data: { user: { result } } });
+  const low = {remaining: 5, reset: Math.floor(Date.now() / 1000) + 600};
+  const result = await lookup([answer(recorded.UserByScreenName), answer(recorded.UserTweets[0])], "aaruHQ",
+                              [{remaining: 30}, low]);
+  assert.deepEqual({...result.rate}, low);
+  assert.equal(result.requests, 3);
+  assert.equal(result.truncated, "rate_limited");
+  assert.equal(result.tweets.length, 4);
 });

@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from rsrc import ego
-from rsrc.channels.x import browser, search
+from rsrc.channels.x import account, browser, search
 from rsrc.http import Client
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -52,11 +52,26 @@ def test_one_request_cannot_open_browser():
         assert session.client.requests_made == 0
 
 
-def test_concurrent_browser_searches_stop_before_navigation():
-    with browser.Searcher(Client(min_interval=1, max_requests=2), {}):
-        with pytest.raises(browser.CookieError, match="another X browser command"):
-            with browser.Searcher(Client(min_interval=1, max_requests=2), {}):
-                pytest.fail("acquired a busy browser")
+@pytest.mark.parametrize("release", [True, False])
+def test_browser_commands_wait_for_lock(release):
+    elapsed = 0
+    def sleep(seconds):
+        nonlocal elapsed
+        assert seconds == 1
+        elapsed += seconds
+        if release and elapsed == 3:
+            holder.lock.close()
+
+    waiter = Client(min_interval=1, max_requests=2, sleep=sleep, clock=lambda: elapsed)
+    with browser.Searcher(Client(min_interval=1, max_requests=2), {}) as holder:
+        if release:
+            with browser.ChromeSearcher(waiter, {}, []):
+                assert elapsed == 3
+        else:
+            with pytest.raises(browser.CookieError, match="another X browser command"):
+                with browser.Searcher(waiter, {}):
+                    pytest.fail("acquired a busy browser")
+            assert elapsed == 60
 
 
 def test_missing_executable(monkeypatch):
@@ -178,3 +193,58 @@ def test_invalid_browser_json_returns_upstream_error(run_x, monkeypatch):
     assert "internal error" not in result["error"]["message"]
     assert [a["backend"] for a in result["meta"]["attempts"]] == ["x-browser"]
 
+
+@pytest.mark.parametrize("action", ["search", "timeline"])
+@pytest.mark.parametrize("limited,remaining,reset,retry", [
+    (True, 0, 600, "00:10"), (True, None, None, "00:15"), (True, 0, 86400, "01:00"),
+    (False, 5, 600, "00:10"), (False, 6, 600, None),
+])
+def test_browser_account_pause(run_x, monkeypatch, action, limited, remaining, reset, retry):
+    now = 1893456000
+    monkeypatch.setattr(account, "time", lambda: now)
+    reply = {"requests": 3, "tweets": [], "cursor": None,
+             "account": {"rest_id": "123", "core": {"screen_name": "sama"}},
+             "rate": {"remaining": remaining, "reset": now + reset if reset else None}}
+    if limited:
+        reply["error"] = "rate_limited"
+    scripts = session_result(monkeypatch, reply)
+    code, doc, _ = run_x([action, "sama", "--backend", "x-browser"], None)
+    if limited:
+        assert code == 1 and doc["error"]["code"] == "rate_limited"
+        assert doc["meta"]["retry_at"] == f"2030-01-01T{retry}:00Z"
+        assert doc["meta"]["retry_at"] in doc["error"]["message"]
+    else:
+        assert doc["ok"]
+    assert len(scripts) == 2
+    scripts.clear()
+    for command in ("search", "timeline"):
+        code, doc, _ = run_x([command, "sama", "--backend", "x-browser"], None)
+        if retry:
+            assert code == 1 and doc["error"]["code"] == "rate_limited"
+            assert doc["meta"]["attempts"][0]["requests"] == 0 and not scripts
+            assert doc["meta"]["retry_at"] == f"2030-01-01T{retry}:00Z"
+            assert doc["meta"]["retry_at"] in doc["error"]["message"]
+            assert "No request was sent" in doc["error"]["message"]
+        else:
+            assert doc["ok"] and scripts
+    now += 3600
+    scripts = session_result(monkeypatch, {"tweets": [], "cursor": None})
+    assert run_x(["search", "q", "--backend", "x-browser"], None)[1]["ok"] and scripts
+
+
+@pytest.mark.parametrize("contents", [b"{", b"[]", b'\xff', b'{"x-browser":{"paused_until":"later"}}'])
+def test_malformed_browser_state_does_not_block_search(run_x, monkeypatch, contents):
+    path = Path.home() / ".cache/rsrc/x-account.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(contents)
+    scripts = session_result(monkeypatch, {"tweets": [], "cursor": None})
+    assert run_x(["search", "q", "--backend", "x-browser"], None)[1]["ok"] and scripts
+
+
+def test_browser_search_keeps_low_budget_page_without_starting_next_window(run_x, monkeypatch):
+    reply = {"tweets": [], "cursor": None, "rate": {"remaining": 5, "reset": int(account.time()) + 600}}
+    scripts = session_result(monkeypatch, reply)
+    _, doc, _ = run_x(["search", "q", "--backend", "x-browser", "--since", "2026-01-01",
+                       "--until", "2026-02-01"], None)
+    assert doc["ok"] and doc["meta"]["truncated"] == "rate_limited"
+    assert doc["meta"]["attempts"][0]["requests"] == 2 and len(scripts) == 2

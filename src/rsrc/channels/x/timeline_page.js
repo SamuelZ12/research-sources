@@ -1,4 +1,4 @@
-async ({handle,limit,maxRequests,application,ops}) => {
+async ({handle,limit,maxRequests,reserve,application,ops}) => {
   /* PROJECT_TWEET */
   /* RATE */
   let rate;
@@ -97,6 +97,8 @@ async ({handle,limit,maxRequests,application,ops}) => {
       if (!recognized || (!tweets.size && end && legacy.statuses_count !== 0)) throw Error("upstream_error");
       if (tweets.size >= limit || end) return {account, rate, tweets:[...tweets.values()],requests};
       if (next === cursor) throw Error("upstream_error");
+      if (rate.remaining != null && rate.remaining <= reserve && rate.reset > Date.now() / 1000)
+        return {account, rate, tweets: [...tweets.values()], requests, truncated: "rate_limited"};
       cursor = next;
     }
     if (tweets.size) return {account, rate, tweets: [...tweets.values()], requests, capped: true};

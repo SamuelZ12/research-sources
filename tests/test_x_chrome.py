@@ -39,7 +39,15 @@ def test_page_failure_stops_default_backend(run_x, monkeypatch, action, fault):
     factory.return_value.__enter__.return_value = tab
     monkeypatch.setattr(chrome, "Tab", factory)
     code, doc, _ = run_x([action, "sama"], None)
-    assert code and doc["error"] == {"code": fault, "message": browser.ChromeSearcher.messages[fault]}
+    assert code and doc["error"]["code"] == fault
+    if fault == "rate_limited":
+        assert doc["meta"]["retry_at"] in doc["error"]["message"]
+        code, paused, _ = run_x([action, "sama"], None)
+        assert code == 1 and paused["meta"]["retry_at"] == doc["meta"]["retry_at"]
+        assert paused["meta"]["attempts"][0]["requests"] == 0
+        factory.assert_called_once()
+    else:
+        assert doc["error"]["message"] == browser.ChromeSearcher.messages[fault]
     assert not doc["ok"] and doc["backend"] == "x-chrome"
     tab.__exit__.assert_called_once()
     tab.navigate.assert_called_once_with("https://x.com/robots.txt")
