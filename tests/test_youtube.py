@@ -29,7 +29,7 @@ def spoken(text: str) -> list[str]:
 def timed(caption: str) -> str:
     return youtube.policy.timed_transcript(youtube.policy.caption_cues(caption), 10**6)[0]
 
-FIXED = ["yt-dlp", "--ignore-config", "--no-cookies-from-browser", "--retries", "0", "--extractor-retries", "0"]
+FIXED = ["yt-dlp", "--ignore-config", "--no-update", "--no-cookies-from-browser", "--retries", "0", "--extractor-retries", "0"]
 SEARCH_FLAGS = ["--flat-playlist", "--dump-json", "--extractor-args", "youtubetab:approximate_date"]
 UPLOADED = "C33hJGt-ySg"
 DUBBED = "vlfCjWuv4es"
@@ -1138,6 +1138,21 @@ def test_a_warning_on_the_metadata_run_means_no_caption_request(rsrc):
         "no transcript: incomplete_metadata",
         "yt-dlp warned on the metadata run: WARNING: [youtube] C33hJGt-ySg: Signature extraction failed: Some "
         "formats may be missing WARNING: [youtube] C33hJGt-ySg: Some web client https formats have been skipped"]
+
+
+def test_an_outdated_yt_dlp_still_gives_a_transcript(rsrc):
+    """yt-dlp 2026.08.19, on 2026-12-21: this reminder on every run unless `--no-update` is given."""
+    reminder = ("WARNING: Your yt-dlp version (2026.08.19) is older than 90 days!\n"
+                "         It is strongly recommended to always use the latest version.\n"
+                '         Run "yt-dlp --update" or "yt-dlp -U" to update.\n'
+                "         To suppress this warning, add --no-update to your command/config.\n")
+
+    def metadata_run(argv):
+        return ok(META_UPLOADED, stderr="" if "--no-update" in argv else reminder)
+
+    code, out = rsrc(["read", UPLOADED], FakeRunner(metadata_run, caption_run(UPLOADED_VTT)))
+
+    assert code == 0 and out["items"][0]["raw"]["transcript"]["status"] == "ok"
 
 
 def test_the_note_holds_the_first_200_characters_of_the_warning(rsrc):
