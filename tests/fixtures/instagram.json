@@ -11,6 +11,7 @@
           "edges": [
             {
               "node": {
+                "__typename": "XDTTopSerpMediaGridUnit",
                 "items": [
                   {
                     "pk": "4052313586755026904",
@@ -68,6 +69,22 @@
                   }
                 ]
               }
+            },
+            {
+              "node": {
+                "__typename": "XDTTopSerpAccountsHCMUnit",
+                "users": [
+                  {
+                    "username": "sugarclubbangkok"
+                  }
+                ]
+              }
+            },
+            {
+              "node": {
+                "__typename": "XDTTopSerpHeaderUnit",
+                "title": "Top"
+              }
             }
           ],
           "page_info": {
@@ -87,6 +104,7 @@
           "edges": [
             {
               "node": {
+                "__typename": "XDTTopSerpMediaGridUnit",
                 "items": [
                   {
                     "pk": "4053565939208282254",

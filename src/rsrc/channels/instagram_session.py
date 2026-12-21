@@ -9,6 +9,7 @@ from rsrc.channels import ego_page
 
 BASE = "https://www.instagram.com"
 GRID = "xdt_fbsearch__top_serp_graphql"
+GRID_UNIT = "XDTTopSerpMediaGridUnit"
 UNRECOGNIZED = ("upstream_error", "Instagram answered in a shape rsrc does not recognize. The page may have changed.")
 RULES = (
     ("rate_limited", "rate_limited", "Instagram rate-limited the session. Stop Instagram for this session."),
@@ -86,6 +87,12 @@ def _posts(body):
         raise ValueError
     posts = []
     for edge in grid["edges"]:
+        kind = edge["node"]["__typename"]
+        if not isinstance(kind, str):
+            raise ValueError
+        # Other units (the accounts that match the query, a header) sit beside the post grids.
+        if kind != GRID_UNIT:
+            continue
         rows = edge["node"]["items"]
         if not isinstance(rows, list) or not rows:
             raise ValueError

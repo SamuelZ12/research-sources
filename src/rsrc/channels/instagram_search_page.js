@@ -1,6 +1,7 @@
 // Ego Lite supplies taskSpace. Only the page's own GraphQL requests carry search results.
 const ORIGIN = "https://www.instagram.com";
 const GRID = "xdt_fbsearch__top_serp_graphql";
+const GRID_UNIT = "XDTTopSerpMediaGridUnit";
 const out = { requests: 0 };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -67,7 +68,11 @@ async function search(page) {
   if (first.status !== 200 || !data?.xdt_viewer || !grid?.page_info?.has_next_page || !Array.isArray(grid.edges)) return;
   const codes = new Set();
   for (const edge of grid.edges) {
-    const items = edge?.node?.items;
+    // Results mix post grids with other units (an account that matches the query); only grids hold posts.
+    const kind = edge?.node?.__typename;
+    if (typeof kind !== "string") return;
+    if (kind !== GRID_UNIT) continue;
+    const items = edge.node.items;
     if (!Array.isArray(items) || !items.length) return;
     for (const item of items) {
       if (!item?.code) return;
@@ -147,7 +152,7 @@ try {
   await task.finish({ keep: [] });
 }
 const fields = ["requests", "status", "path", "rate_limited", "blocked", "signed_in", "stalled", "search", "body", "data",
-  "xdt_viewer", "user", "id", GRID, "edges", "node", "items", "page_info", "has_next_page", "pk", "code",
+  "xdt_viewer", "user", "id", GRID, "edges", "node", "__typename", "items", "page_info", "has_next_page", "pk", "code",
   "taken_at", "username", "caption", "text", "like_count", "comment_count", "view_count", "play_count",
   "product_type", "media_type", "like_and_view_counts_disabled", "info", "comments", "comments_disabled",
   "created_at", "comment_like_count", "child_comment_count", "media_id", "message"];
