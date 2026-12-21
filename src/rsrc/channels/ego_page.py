@@ -27,7 +27,7 @@ def load(ctx, request: dict, site: str, pace_ms: int, *, script_name=None) -> tu
     marker = f"RSRC_{site.upper()} "
     space = f"rsrc {site.lower()} {os.getpid()}-{secrets.token_hex(8)}"
     inputs = {**request, "space": space, "pace_ms": pace_ms, "block_markers": list(checks.BLOCK_MARKERS)}
-    code = f"const INPUT = {json.dumps(inputs)};\n" + script.read_text(encoding="utf-8")
+    code = ego.script(inputs, script.read_text(encoding="utf-8"))
     runner = ctx.runner or proc.run
     started = time.monotonic()
     try:
@@ -60,7 +60,7 @@ def load(ctx, request: dict, site: str, pace_ms: int, *, script_name=None) -> tu
 
 def _cleanup(runner, space: str) -> None:
     try:
-        code = f"const INPUT = {json.dumps({'space': space})};\n" + CLEANUP.read_text(encoding="utf-8")
+        code = ego.script({'space': space}, CLEANUP.read_text(encoding="utf-8"))
         runner(["ego-browser", "nodejs", "-e", code], 15)
     except (proc.Missing, proc.Timeout, OSError):
         pass  # Best-effort cleanup; keep the original failure.

@@ -1,5 +1,7 @@
 """Ego Lite setup advice worded for the system `rsrc` runs on: Ego Lite exists for macOS and Windows only."""
 
+import json
+import os
 import sys
 
 PLATFORM = sys.platform  # read through this name so tests can set the system
@@ -15,3 +17,24 @@ def download_command() -> str | None:
 def system() -> str:
     """The name of a system Ego Lite does not run on, for "not available on ..."."""
     return "Linux" if PLATFORM.startswith("linux") else "this system"
+
+
+PROFILE_ENV = "RSRC_EGO_PROFILE"
+
+
+def prelude() -> str:
+    """Script lines that open rsrc's task spaces in the Ego Lite profile named by RSRC_EGO_PROFILE.
+
+    Ego opens a new task space in its default profile, which may not be the one signed in to the
+    site. `taskSpace(name)` then creates the space in the named profile; `taskSpace(id)` still
+    resumes an existing space, as cleanup does."""
+    profile = os.environ.get(PROFILE_ENV, "").strip()
+    if not profile:
+        return ""
+    return ('const taskSpace = name => typeof name === "string" ? '
+            f"createTaskSpace(name, {{ profileId: {json.dumps(profile)} }}) : globalThis.taskSpace(name);\n")
+
+
+def script(inputs: dict, source: str) -> str:
+    """A page script with its input as a JSON literal (never string-interpolated)."""
+    return prelude() + f"const INPUT = {json.dumps(inputs)};\n" + source

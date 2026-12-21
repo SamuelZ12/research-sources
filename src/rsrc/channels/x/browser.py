@@ -180,7 +180,7 @@ class Searcher(search.Searcher):
     def evaluate(self, script, config):
         self.cleanup_needed = True
         try:
-            lines = execute("const INPUT = " + json.dumps(config) + ";\n" + program(script))
+            lines = execute(ego.script(config, program(script)))
         except CookieError:
             self.cleanup_needed = False
             raise
