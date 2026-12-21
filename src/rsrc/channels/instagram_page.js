@@ -1,7 +1,9 @@
 function readState({ markers, wait }) {
   const visible = selector => [...document.querySelectorAll(selector)].filter(node =>
     node.getClientRects().length && getComputedStyle(node).visibility === "visible");
-  const links = visible('a[href^="https://media.fastdl.app/get?"]').map(node => node.href);
+  // Not filtered by visibility: from Bangkok, FastDL's landing experiment keeps the results section
+  // hidden behind an ad ("Your content is ready") while the links are already in the page (2026-12-20).
+  const links = [...document.querySelectorAll('a[href^="https://media.fastdl.app/get?"]')].map(node => node.href);
   const message = visible(".error-message__text").map(node => node.innerText).join(" ").slice(0, 500);
   const blocked = visible(".captcha-component, .turnstile-component").length > 0 ||
     markers.some(marker => document.title.toLowerCase().includes(marker));

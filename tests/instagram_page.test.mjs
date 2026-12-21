@@ -8,7 +8,7 @@ const states = JSON.parse(readFileSync(new URL("./fixtures/instagram_fastdl.json
 const url = "https://www.instagram.com/reel/Recorded/";
 
 async function run(state, { navigationError, waitError, landingChallenge, landingError, interstitial, apiStatus,
-  hiddenPlaceholder, missingButton, events: expected = ["fill", "submit", "finish", "print"] } = {}) {
+  hiddenPlaceholder, hiddenResults, missingButton, events: expected = ["fill", "submit", "finish", "print"] } = {}) {
   const events = [];
   let output;
   let submitted = false;
@@ -18,7 +18,8 @@ async function run(state, { navigationError, waitError, landingChallenge, landin
     get title() { return submitted && interstitial ? "Just a moment..." : "FastDL"; },
     querySelectorAll(selector) {
       if (selector.startsWith("a[")) {
-        return submitted && !loading ? state.links.map(href => ({ ...visible, href })) : [];
+        const shown = hiddenResults ? { getClientRects: () => [], visibility: "hidden" } : visible;
+        return submitted && !loading ? state.links.map(href => ({ ...shown, href })) : [];
       }
       if (selector === ".error-message__text") {
         const message = submitted ? state.message : landingError;
@@ -100,6 +101,10 @@ async function run(state, { navigationError, waitError, landingChallenge, landin
 
 test("returns photo links and closes the task space", async () => {
   assert.deepEqual(await run(states.photo, { hiddenPlaceholder: true }), states.photo);
+});
+
+test("returns links FastDL keeps hidden behind its ad landing page", async () => {
+  assert.deepEqual(await run(states.photo, { hiddenResults: true }), states.photo);
 });
 
 test("returns an explicit page error or a timed-out lookup", async () => {
