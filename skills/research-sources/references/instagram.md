@@ -2,6 +2,8 @@
 
 Search, counts and comments use the Instagram account signed in to Ego Lite. Use a spare account. Access is read-only, but Instagram sees the requests as that account. Keep volume low. Per question, run at most 3 searches and 5 reads with comments. Stop Instagram for the session at the first captcha or rate limit.
 
+rsrc opens pages in Ego Lite's default profile. If Instagram is signed in to another profile, the user sets `RSRC_EGO_PROFILE` to that profile's ID. Do not set it yourself.
+
 ## Search
 
 `rsrc instagram search QUERY [--limit 24] [--since YYYY-MM-DD]` returns up to 48 posts in Instagram's keyword search order. Cite the URLs in `items`.

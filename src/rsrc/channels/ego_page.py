@@ -27,24 +27,24 @@ def load(ctx, request: dict, site: str, pace_ms: int, *, script_name=None) -> tu
     marker = f"RSRC_{site.upper()} "
     space = f"rsrc {site.lower()} {os.getpid()}-{secrets.token_hex(8)}"
     inputs = {**request, "space": space, "pace_ms": pace_ms, "block_markers": list(checks.BLOCK_MARKERS)}
-    code = f"const INPUT = {json.dumps(inputs)};\n" + script.read_text(encoding="utf-8")
+    code = ego.script(inputs, script.read_text(encoding="utf-8"), ctx.environ)
     runner = ctx.runner or proc.run
     started = time.monotonic()
     try:
         result = runner(["ego-browser", "nodejs", "-e", code], TIMEOUT)
     except KeyboardInterrupt:
-        _cleanup(runner, space)
+        _cleanup(runner, space, ctx.environ)
         raise
     except proc.Missing:
         return None, ("config", missing_browser(site)), \
             env.attempt(BACKEND, "config")
     except proc.Timeout:
-        _cleanup(runner, space)
+        _cleanup(runner, space, ctx.environ)
         return None, ("timeout", f"ego-browser did not finish within {TIMEOUT} s"), \
             env.attempt(BACKEND, "timeout", ms=env.elapsed_ms(started))
     ms = env.elapsed_ms(started)
     if result.code:
-        _cleanup(runner, space)
+        _cleanup(runner, space, ctx.environ)
     line = result_line(result, marker)
     try:
         page = json.loads(line[len(marker):]) if line is not None else None
@@ -58,9 +58,9 @@ def load(ctx, request: dict, site: str, pace_ms: int, *, script_name=None) -> tu
     return page, None, env.attempt(BACKEND, "ok", page.get("requests"), ms)
 
 
-def _cleanup(runner, space: str) -> None:
+def _cleanup(runner, space: str, environ) -> None:
     try:
-        code = f"const INPUT = {json.dumps({'space': space})};\n" + CLEANUP.read_text(encoding="utf-8")
+        code = ego.script({'space': space}, CLEANUP.read_text(encoding="utf-8"), environ)
         runner(["ego-browser", "nodejs", "-e", code], 15)
     except (proc.Missing, proc.Timeout, OSError):
         pass  # Best-effort cleanup; keep the original failure.

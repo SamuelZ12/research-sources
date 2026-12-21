@@ -78,6 +78,7 @@ class Searcher(search.Searcher):
     def __init__(self, client, environ, notes=None):
         super().__init__(client, None, search.query_id_cache(environ))
         self.space = "rsrc X search " + uuid.uuid4().hex
+        self.environ = environ
         self.cleanup_needed = False
         self.first = True
         self.notes = notes if notes is not None else []
@@ -180,7 +181,7 @@ class Searcher(search.Searcher):
     def evaluate(self, script, config):
         self.cleanup_needed = True
         try:
-            lines = execute("const INPUT = " + json.dumps(config) + ";\n" + program(script))
+            lines = execute(ego.script(config, program(script), self.environ))
         except CookieError:
             self.cleanup_needed = False
             raise

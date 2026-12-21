@@ -155,14 +155,14 @@ def _handle(og):
     return None
 
 
-def _ego(runner, script, inputs, timeout):
-    code = f"const INPUT = {json.dumps(inputs)};\n" + script.read_text(encoding="utf-8")
+def _ego(runner, script, inputs, timeout, environ):
+    code = ego.script(inputs, script.read_text(encoding="utf-8"), environ)
     return runner(["ego-browser", "nodejs", "-e", code], timeout)
 
 
-def _cleanup(runner, inputs):
+def _cleanup(runner, inputs, environ):
     try:
-        result = _ego(runner, CLEANUP, {"space": inputs["space"]}, 15)
+        result = _ego(runner, CLEANUP, {"space": inputs["space"]}, 15, environ)
     except (proc.Missing, proc.Timeout, OSError) as exc:
         raise http.HttpError("Ego Lite did not confirm task-space cleanup.") from exc
     if result.code:
@@ -181,20 +181,20 @@ def _fastdl(ctx, url):
     inputs = {"url": url, "space": f"rsrc instagram {os.getpid()}-{secrets.token_hex(8)}",
               "block_markers": checks.BLOCK_MARKERS}
     try:
-        result = _ego(runner, SCRIPT, inputs, BROWSER_TIMEOUT)
+        result = _ego(runner, SCRIPT, inputs, BROWSER_TIMEOUT, ctx.environ)
     except proc.Missing as exc:
         raise Failure("config", missing_browser()) from exc
     except KeyboardInterrupt as exc:
         try:
-            _cleanup(runner, inputs)
+            _cleanup(runner, inputs, ctx.environ)
         except http.HttpError as cleanup_error:
             raise exc from cleanup_error
         raise
     except proc.Timeout as exc:
-        _cleanup(runner, inputs)
+        _cleanup(runner, inputs, ctx.environ)
         raise Failure("timeout", "Ego Lite did not finish the FastDL lookup in time.") from exc
     if result.code:
-        _cleanup(runner, inputs)
+        _cleanup(runner, inputs, ctx.environ)
         raise http.HttpError(f"Ego Lite could not complete the FastDL lookup (exit {result.code}).")
     line = result_line(result, MARKER)
     try:

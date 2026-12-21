@@ -570,9 +570,9 @@ def share_post(ctx, url: str) -> tuple[tuple[str, str | None] | None, tuple[str,
 
 # --- Ego -------------------------------------------------------------------------
 
-def script(input_: dict) -> str:
+def script(input_: dict, environ=os.environ) -> str:
     """The page script with its input as a JSON literal (never string-interpolated)."""
-    return f"const INPUT = {json.dumps(input_)};\n" + SCRIPT.read_text(encoding="utf-8")
+    return ego.script(input_, SCRIPT.read_text(encoding="utf-8"), environ)
 
 
 def missing_browser() -> str:
@@ -593,7 +593,7 @@ def _load(ctx, input_: dict, backend: str = BACKEND) -> tuple[dict | None, tuple
         input_["owner_pid"] = os.getpid()
     started = time.monotonic()
     try:
-        result = (ctx.runner or proc.run)(["ego-browser", "nodejs", "-e", script(input_)], TIMEOUT)
+        result = (ctx.runner or proc.run)(["ego-browser", "nodejs", "-e", script(input_, ctx.environ)], TIMEOUT)
     except KeyboardInterrupt:
         if guarded:
             _finish_abandoned(ctx, input_["space"])
@@ -670,7 +670,7 @@ def _render(node) -> None:
 
 
 def _finish_abandoned(ctx, name):
-    cleanup = f"const INPUT = {json.dumps({'space': name})};\n" + CLEANUP.read_text(encoding="utf-8")
+    cleanup = ego.script({'space': name}, CLEANUP.read_text(encoding="utf-8"), ctx.environ)
     try:
         (ctx.runner or proc.run)(["ego-browser", "nodejs", "-e", cleanup], 15)
     except (proc.Missing, proc.Timeout, OSError):
