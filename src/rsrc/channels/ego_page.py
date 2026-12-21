@@ -21,9 +21,9 @@ def missing_browser(site):
     return f"ego-browser not found. {site} needs Ego Lite, which is not available on {ego.system()}"
 
 
-def load(ctx, request: dict, site: str, pace_ms: int) -> tuple[dict | None, tuple[str, str] | None, dict]:
+def load(ctx, request: dict, site: str, pace_ms: int, *, script_name=None) -> tuple[dict | None, tuple[str, str] | None, dict]:
     """(page JSON, None, attempt) or (None, (code, message), attempt)."""
-    script = Path(__file__).with_name(f"{site.lower()}_page.js")
+    script = Path(__file__).with_name(script_name or f"{site.lower()}_page.js")
     marker = f"RSRC_{site.upper()} "
     space = f"rsrc {site.lower()} {os.getpid()}-{secrets.token_hex(8)}"
     inputs = {**request, "space": space, "pace_ms": pace_ms, "block_markers": list(checks.BLOCK_MARKERS)}

@@ -1,10 +1,11 @@
-"""Read one public Instagram post and resolve its media through FastDL."""
+"""Search Instagram and read public posts with FastDL media."""
 
 import json
 import os
 import re
 import secrets
 import time
+from datetime import date
 from html.parser import HTMLParser
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,6 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from rsrc import checks, ego, http, proc
 from rsrc import envelope as env
+from rsrc.channels import instagram_session as session
 from rsrc.channels.reddit import CLEANUP, result_line
 
 PUBLIC = "instagram-public"
@@ -55,10 +57,19 @@ def target(value):
 
 
 def register(subparsers):
-    parser = subparsers.add_parser("instagram", help="read a public Instagram post and its media")
-    read = parser.add_subparsers(dest="action", required=True).add_parser("read")
+    parser = subparsers.add_parser("instagram", help="search Instagram and read posts, media and comments")
+    actions = parser.add_subparsers(dest="action", required=True)
+    search = actions.add_parser("search", help="search posts and reels through the Instagram login in Ego Lite")
+    search.add_argument("query", metavar="QUERY")
+    search.add_argument("--limit", type=int, default=24, help="posts, 1-48 (default 24)")
+    search.add_argument("--since", type=date.fromisoformat, metavar="YYYY-MM-DD",
+                        help="drop posts published before this day (UTC)")
+    search.set_defaults(run=session.search)
+    read = actions.add_parser("read", help="read a public post and its media")
     read.add_argument("url")
     read.add_argument("--download", type=Path, metavar="DIR", help="save the media to DIR")
+    read.add_argument("--comments", type=int, help="top-level comments, 0-100 (default: try 20 if signed in to "
+                        "Instagram in Ego Lite; 0 skips the login)")
     read.set_defaults(run=run)
 
 
@@ -279,6 +290,8 @@ def _download(ctx, media, directory, identity):
 
 
 def run(args, ctx):
+    if args.comments is not None and not 0 <= args.comments <= 100:
+        return env.usage("instagram", "read", "--comments must be between 0 and 100")
     match = target(args.url)
     if not match:
         return env.usage("instagram", "read", "Supply an instagram.com post or reel URL.")
@@ -305,5 +318,7 @@ def run(args, ctx):
     else:
         error = None
     attempts.append(env.attempt(backend, error["code"] if error else "ok", requests, env.elapsed_ms(started)))
-    return env.envelope("instagram", "read", {"url": url}, FASTDL if items else backend, items,
+    if items and args.comments != 0:
+        error = session.enrich(ctx, items, args.comments, attempts, notes)
+    return env.envelope("instagram", "read", {"url": url, "comments": args.comments}, FASTDL if items else backend, items,
                         error=error, meta={"attempts": attempts, "notes": notes})

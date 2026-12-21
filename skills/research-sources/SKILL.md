@@ -1,6 +1,6 @@
 ---
 name: research-sources
-description: Use for direct reads or searches web search misses on X/Twitter, LinkedIn posts and profiles, Instagram posts and reels, TikTok videos, comments and transcripts, RedNote (Xiaohongshu) notes and comments, Reddit and Hacker News, YouTube videos and transcripts, or Apple App Store reviews. Also checks which sources work.
+description: Use for direct reads or searches web search misses on X/Twitter, LinkedIn posts and profiles, Instagram posts, reels and comments, TikTok videos, comments and transcripts, RedNote (Xiaohongshu) notes and comments, Reddit and Hacker News, YouTube videos and transcripts, or Apple App Store reviews. Also checks which sources work.
 ---
 
 # research-sources (`rsrc`)
@@ -32,7 +32,8 @@ Before your first command on a channel, read that channel's file. The files are 
 | App Store listings and written reviews in a storefront | `rsrc appstore search NAME [--country CC]`, `rsrc appstore read ID_OR_URL_OR_NAME [--country CC] [--sort helpful] [--limit N] [--max-requests N]` | `references/appstore.md` |
 | A public LinkedIn post and its comments | `rsrc linkedin read URL` | `references/linkedin.md` |
 | Who a LinkedIn profile belongs to: name, company, location, first school, followers | `rsrc linkedin profile URL` | `references/linkedin.md` |
-| A public Instagram post or reel and its media | `rsrc instagram read URL [--download DIR]` | `references/instagram.md` |
+| Instagram posts and reels on a topic | `rsrc instagram search QUERY [--limit 24] [--since YYYY-MM-DD]` | `references/instagram.md` |
+| A public Instagram post or reel, its media, counts and top-level comments | `rsrc instagram read URL [--download DIR] [--comments 20]` | `references/instagram.md` |
 | TikTok videos on a topic | `rsrc tiktok search QUERY [--limit 12] [--since YYYY-MM-DD]` | `references/tiktok.md` |
 | One TikTok video: its details, transcript and top-level comments | `rsrc tiktok read URL_OR_ID [--comments 20] [--words 5000]` | `references/tiktok.md` |
 | RedNote (Xiaohongshu) notes on a topic | `rsrc rednote search QUERY [--sort general\|latest\|likes\|comments\|saves] [--limit 20] [--since YYYY-MM-DD]` | `references/rednote.md` |
@@ -86,9 +87,9 @@ The channel's file lists the messages that change an action below. Check it befo
 - **Reddit.** `rate_limited` or `blocked` stops all Reddit access: `rsrc reddit` and any Reddit page in Ego or the rsrc Chrome window, which share the same browser and account.
 - **YouTube.** `rate_limited` or `blocked` stops all `rsrc youtube`, search and `check youtube` included. A `source_blocked` transcript status counts as `blocked`.
 - **LinkedIn.** `blocked`, `rate_limited` or `auth_failed` stops LinkedIn access, including `check linkedin` and a bare `rsrc check`, which read a public post.
-- **Instagram.** `blocked`, `rate_limited` or `auth_failed` stops Instagram reads and `check instagram`. The public read needs no login.
+- **Instagram.** `blocked`, `rate_limited` or `auth_failed` stops all `rsrc instagram`, `check instagram` and Instagram pages in Ego Lite. Check `meta.attempts` even on a successful read. Search and comments act as the signed-in account. Per question, run at most 3 searches and 5 reads with comments. Use `--comments 0` for a public read without a login.
 - **TikTok.** `blocked`, `rate_limited` or `auth_failed` stops all `rsrc tiktok` and `check tiktok`, and any TikTok page in Ego Lite, which uses the same account. A `caption_refused` transcript status comes from TikTok's file server, which sees no account, and does not stop the channel.
 - **RedNote.** `blocked`, `rate_limited` or `auth_failed` stops all `rsrc rednote`, `check rednote` and any RedNote page in Ego Lite.
 - **Hacker News and the App Store.** `rate_limited` stops the whole channel.
 
-**Check.** After an unexpected failure, check the affected channel by name. Skip channels already stopped. A bare `rsrc check` probes a public LinkedIn post, a public App Store search, the HN front page, YouTube metadata through yt-dlp, local X settings and the local Ego Lite connection (without Ego Lite, the saved Chrome connection if there is one, else one archived Reddit thread from Arctic Shift). `--live-x` adds a public post read, and a FxTwitter search if FxTwitter is in the search order. It never proves signed-in X search. `--live-reddit` adds a Reddit search page in Ego Lite or the configured Chrome. `rsrc check instagram` probes one public post and its FastDL media links. `rsrc check tiktok` loads one TikTok page in Ego Lite and checks the login. `rsrc check rednote` loads Explore in Ego Lite and checks the RedNote login. The bare check skips Instagram, TikTok and RedNote.
+**Check.** After an unexpected failure, check the affected channel by name. Skip channels already stopped. A bare `rsrc check` probes a public LinkedIn post, a public App Store search, the HN front page, YouTube metadata through yt-dlp, local X settings and the local Ego Lite connection (without Ego Lite, the saved Chrome connection if there is one, else one archived Reddit thread from Arctic Shift). `--live-x` adds a public post read, and a FxTwitter search if FxTwitter is in the search order. It never proves signed-in X search. `--live-reddit` adds a Reddit search page in Ego Lite or the configured Chrome. `rsrc check instagram` probes one public post and its FastDL media links, then checks the Instagram login in Ego Lite. `rsrc check tiktok` loads one TikTok page in Ego Lite and checks the login. `rsrc check rednote` loads Explore in Ego Lite and checks the RedNote login. The bare check skips Instagram, TikTok and RedNote.

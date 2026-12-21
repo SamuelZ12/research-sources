@@ -5,7 +5,7 @@
 - **Finds what web search misses.** In a five-topic test, an agent with an early `rsrc` cited at least four URLs per topic that web search alone did not.
 - **Fast.** Most lookups take under a second. On X and Reddit, `rsrc` was 2 to 12 times faster than Agent-Reach.
 - **Honest.** A login wall, a CAPTCHA page or the wrong post is an error, never a result. `rsrc` had no false success in 264 test runs on its six sources.
-- **Free.** No API keys. Only X search, Reddit search, TikTok and RedNote need your own session.
+- **Free.** No API keys. Only X search, Reddit search, Instagram search and comments, TikTok and RedNote need your own session.
 
 The [measurements](docs/comparisons.md) have the method and limits behind each number.
 
@@ -56,12 +56,12 @@ Otherwise, copy the `skills/research-sources` folder into the folder your agent 
 | Hacker News | `hn search`, `hn read` | None |
 | YouTube | `youtube search`, `youtube read` (details and transcript) | `yt-dlp`, and `deno` for `youtube read` and `check youtube` |
 | LinkedIn | `linkedin read` (public post and comments), `linkedin profile` (public profile summary) | None |
-| Instagram | `instagram read` (public posts and reels, with optional media downloads) | [Ego Lite](https://lite.ego.app/), and `curl` for downloads |
+| Instagram | `instagram search`, `instagram read` (public posts and reels, media, counts and comments) | [Ego Lite](https://lite.ego.app/), signed in to Instagram for search, counts and comments. Downloads need `curl` |
 | TikTok | `tiktok search`, `tiktok read` (details, transcript and comments) | [Ego Lite](https://lite.ego.app/), signed in to TikTok |
 | RedNote (Xiaohongshu) | `rednote search`, `rednote read` (note, comments and inline replies) | [Ego Lite](https://lite.ego.app/), signed in to RedNote. Use a side account |
 | App Store | `appstore search`, `appstore read` (listing and reviews) | None |
 
-Each command starts with `rsrc`, and `--help` lists its flags. On a Mac with Homebrew, `brew install yt-dlp deno` covers YouTube. X, Reddit, TikTok and RedNote commands can act as your own account, so keep their volume low. The [source reference](docs/sources.md) has the full syntax and what each source returns and omits.
+Each command starts with `rsrc`, and `--help` lists its flags. On a Mac with Homebrew, `brew install yt-dlp deno` covers YouTube. X, Reddit, Instagram, TikTok and RedNote commands can act as your own account, so keep their volume low. The [source reference](docs/sources.md) has the full syntax and what each source returns and omits.
 
 ## How it works
 
@@ -76,12 +76,13 @@ Each command starts with `rsrc`, and `--help` lists its flags. On a Mac with Hom
 | Hacker News | The public Algolia HN API | No |
 | YouTube | `yt-dlp` on your machine | No |
 | LinkedIn | One HTTPS request for the public post or profile page, with no cookies | No |
-| Instagram | Instagram's public post metadata and [FastDL](https://fastdl.app/) in an Ego Lite task space | No Instagram account |
+| Instagram public read (`--comments 0`) | Instagram's public post metadata and [FastDL](https://fastdl.app/) in an Ego Lite task space | No Instagram account |
+| Instagram search, counts and comments | Instagram pages in Ego Lite | Yes, the Instagram account signed in to Ego Lite |
 | TikTok | tiktok.com pages loaded in an Ego Lite task space, and TikTok's file server for captions | Yes, the TikTok account signed in to Ego Lite |
 | RedNote | Explore in an Ego Lite task space | Yes, the RedNote account signed in to Ego Lite |
 | App Store | Apple's public storefront and review feed | No |
 
-**Can it get my account limited or banned?** Only the rows marked "Yes" touch an account, and there the risk is real: X, Reddit, TikTok and RedNote restrict automated access, and they see those requests as you. `rsrc` keeps the volume small. A search is capped at 25 requests and a timeline at five. On a rate limit, a login wall or a verification page it stops with an error and does not retry or switch routes. If you would rather not take the risk, use only the commands that need no account.
+**Can it get my account limited or banned?** Only the rows marked "Yes" touch an account, and there the risk is real: X, Reddit, Instagram, TikTok and RedNote restrict automated access, and they see those requests as you. `rsrc` keeps the volume small. A search is capped at 25 requests and a timeline at five. On a rate limit, a login wall or a verification page it stops and does not retry or switch routes. A default Instagram read can still return the public post with a note. If you would rather not take the risk, use only the commands that need no account.
 
 ## Output
 
@@ -103,7 +104,7 @@ On 2026-11-25 the three tools ran the same 34 lookups in two sessions about 16 h
 - **No ranking, merging or caching.** Each list is that site's own results in that site's order, fetched again on every command.
 - **Not a web search.** Pair it with one.
 - **Only what web search misses.** For GitHub, use the [GitHub CLI](https://cli.github.com/) (`gh`). For other sites, use web search or a page fetch.
-- **Unofficial routes.** `rsrc` reads X, Reddit, YouTube, LinkedIn, Instagram, TikTok, RedNote and the App Store without their official APIs. X, Reddit, LinkedIn and TikTok restrict automated access in their terms, and X, Reddit, TikTok or RedNote can limit an account that `rsrc` uses. A route can change or block without notice, and then `rsrc` fails with an error code. You are responsible for following each site's terms.
+- **Unofficial routes.** `rsrc` reads X, Reddit, YouTube, LinkedIn, Instagram, TikTok, RedNote and the App Store without their official APIs. X, Reddit, LinkedIn and TikTok restrict automated access in their terms, and X, Reddit, Instagram, TikTok or RedNote can limit an account that `rsrc` uses. A route can change or block without notice, and then `rsrc` fails with an error code. You are responsible for following each site's terms.
 - **Early software.** One maintainer. Live sources have been tested on macOS only.
 
 ## Running agents in the cloud?

@@ -68,9 +68,10 @@ def next_steps(result, args):
     if action in ("search", "top"):
         selected = args.fields or ITEM_KEYS
         has_url = "url" in selected and any(item["url"] for item in result["items"])
-        if has_url and (channel in ("reddit", "rednote") or "id" not in selected):
+        url_only = channel in ("instagram", "rednote")
+        if has_url and (url_only or channel == "reddit" or "id" not in selected):
             target = '"<url>"'
-        elif "id" in selected and channel != "rednote":
+        elif "id" in selected and not url_only:
             target = {"youtube": "-- <id>", "reddit": "<post-id>"}.get(channel, "<id>")
         else:
             return

@@ -21,7 +21,7 @@ def cli_read(capsys):
     states = json.loads((FIX / "instagram_fastdl.json").read_text(encoding="utf-8"))
 
     def read(*, argv=None, answer=(200, PHOTO), state="photo", browser_error=None, download_error=None,
-             cleanup_error=False):
+             cleanup_error=False, session=None):
         calls = []
 
         def transport(method, url, headers, body):
@@ -46,6 +46,10 @@ def cli_read(capsys):
             if "listTaskSpaces()" in argv[3]:
                 calls.append(("cleanup", inputs["space"]))
                 return proc.Result(int(cleanup_error), "", "")
+            if "action" in inputs:
+                calls.append((inputs["action"], inputs))
+                page = session if session is not None else {"status": 200, "signed_in": inputs["action"] == "check"}
+                return proc.Result(0, "", "RSRC_INSTAGRAM " + json.dumps(page))
             calls.append(("fastdl", inputs))
             if browser_error:
                 raise browser_error
@@ -68,7 +72,7 @@ def test_post_permalink_and_caption(cli_read, supplied_path, requested_kind):
     assert code == 0 and out["ok"]
     assert calls[0] == ("metadata", f"https://www.instagram.com/{requested_kind}/{IDENTITY}/")
     assert calls[1][0] == "fastdl" and calls[1][1]["url"] == f"https://www.instagram.com/nasa/p/{IDENTITY}/"
-    assert len(calls) == 2 and "tracking" not in json.dumps(out)
+    assert len(calls) == 3 and calls[2][0] == "read" and "tracking" not in json.dumps(out)
     post, = out["items"]
     assert post["id"] == IDENTITY and post["url"] == calls[1][1]["url"]
     assert post["author"] == "nasa"
@@ -125,7 +129,7 @@ def test_timed_out_browser_space_is_cleaned_up(cli_read):
 
 def test_download(cli_read, tmp_path):
     directory = tmp_path / "downloads"
-    code, out, calls = cli_read(argv=["instagram", "read", PHOTO_URL, "--download", str(directory)],
+    code, out, calls = cli_read(argv=["instagram", "read", PHOTO_URL, "--download", str(directory), "--comments", "0"],
                                 state="mixed")
     assert code == 0
     media = out["items"][0]["raw"]["media"]
@@ -150,8 +154,8 @@ def test_download_failure_leaves_no_partial_files(cli_read, tmp_path, response, 
 def test_named_check(cli_read):
     code, out, calls = cli_read(argv=["check", "instagram"])
     assert code == 0 and out["meta"]["sources"] == {"instagram": "ok"}
-    assert out["items"][0]["raw"] == {"media_count": 1}
-    assert [stage for stage, _ in calls] == ["metadata", "fastdl"]
+    assert out["items"][0]["raw"] == {"media_count": 1, "signed_in": True}
+    assert [stage for stage, _ in calls] == ["metadata", "fastdl", "check"]
 
 
 def test_caption_keeps_nested_instagram_quote(cli_read):
@@ -226,3 +230,68 @@ def test_brief_prints_the_caption_once(cli_read):
     code, out, _ = cli_read(argv=["instagram", "read", PHOTO_URL, "--brief"])
     [post] = out["items"]
     assert code == 0 and post["text"].startswith("The sounds of Earth") and "title" not in post
+
+
+@pytest.mark.parametrize("page,expected", [
+    ({"signed_in": False}, "auth_failed"),
+    ({"path": "/auth_platform/recaptcha/", "signed_in": False}, "blocked"),
+])
+def test_optional_and_explicit_comments(cli_read, page, expected):
+    code, out, calls = cli_read(session=page)
+    assert code == 0 and out["error"] is None
+    assert calls[-1][1]["comments"] == 20
+    assert out["meta"]["attempts"][-1]["outcome"] == expected
+    assert any("Comments need an Instagram login in Ego Lite" in note for note in out["meta"]["notes"])
+    post, = out["items"]
+    assert post["id"] == IDENTITY and post["raw"]["media"]
+    code, explicit, calls = cli_read(argv=["instagram", "read", PHOTO_URL, "--comments", "5"], session=page)
+    assert code == 1 and explicit["error"]["code"] == expected
+    assert explicit["items"] == [post] and calls[-1][1]["comments"] == 5
+
+
+def test_read_counts_and_comments(cli_read):
+    recorded = json.loads((FIX / "instagram.json").read_text(encoding="utf-8"))
+    page = {"status": 200, "signed_in": True, "info": {"status": 200, "body": recorded["info"]},
+            "comments": [{"status": 200, "body": recorded["comments"]}]}
+    url = "https://www.instagram.com/mylovely_nest/reel/DfTC_DiRfQA/"
+    html = PHOTO.replace(IDENTITY.encode(), b"DfTC_DiRfQA").replace(b"nasa/p", b"mylovely_nest/reel")
+    code, out, calls = cli_read(argv=["instagram", "read", url], answer=(200, html), session=page)
+    assert code == 0 and calls[-1][1]["pk"] == "4022572021388276736"
+    post, comment, _, last = out["items"]
+    assert post["engagement"] == {"likes": 276905, "comments": 51214, "views": 10894611}
+    assert post["published_at"] == "2026-11-04T09:56:00Z"
+    assert comment["id"] == "18112104113193710" and comment["url"] == post["url"] == url
+    assert comment["published_at"] == "2026-12-19T15:52:18Z"
+    assert comment["text"] == "Desk" and comment["author"] == "being__aude" and comment["engagement"] == {"likes": 0}
+    assert comment["raw"] == {"kind": "comment", "reply_count": 1}
+    assert last["text"] == "Link to buy pls" and last["author"] == "chasingmadreams"
+    page["comments"].append({"status": 429})
+    code, limited, _ = cli_read(argv=["instagram", "read", url], answer=(200, html), session=page)
+    assert code == 1 and limited["error"]["code"] == "rate_limited" and limited["items"] == out["items"]
+
+
+def test_check_reports_login_failure_after_fastdl(cli_read):
+    code, out, _ = cli_read(argv=["check", "instagram"], session={"signed_in": False})
+    assert code == 1 and out["meta"]["sources"] == {"instagram": "auth_failed"}
+    assert out["items"][0]["raw"]["media_count"] == 1
+
+
+@pytest.mark.parametrize("args", [["read", PHOTO_URL, "--comments", "101"], ["read", PHOTO_URL, "--comments", "-1"],
+                                  ["search", "desk", "--limit", "49"], ["search", "desk", "--limit", "0"]])
+def test_limits_before_any_request(cli_read, args):
+    code, out, calls = cli_read(argv=["instagram", *args])
+    assert code == 2 and out["error"]["code"] == "usage" and not calls
+
+
+@pytest.mark.parametrize("message", ["challenge_required", "checkpoint_required"])
+def test_challenge_answer_stops_optional_comments(cli_read, message):
+    page = {"signed_in": True, "info": {"status": 400, "body": {"message": message, "status": "fail"}}}
+    code, out, _ = cli_read(session=page)
+    assert code == 0 and out["items"][0]["id"] == IDENTITY
+    assert out["meta"]["attempts"][-1]["outcome"] == "blocked"
+
+
+@pytest.mark.parametrize("state", [{"blocked": True}, {"path": "/accounts/login/", "signed_in": False}])
+def test_rate_limit_overrides_login_fallback(cli_read, state):
+    code, out, _ = cli_read(session={**state, "rate_limited": True})
+    assert code == 1 and out["error"]["code"] == "rate_limited"

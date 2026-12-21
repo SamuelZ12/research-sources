@@ -34,7 +34,7 @@ def register(subparsers) -> None:
                                                "metadata with yt-dlp. X setup and Ego Lite "
                                                "are checked locally unless their live flag is set. Without Ego Lite, "
                                                "Reddit check uses the saved Chrome connection, else verifies one "
-                                               "archived thread. Name instagram to probe FastDL, "
+                                               "archived thread. Name instagram to probe FastDL and the Instagram login, "
                                                "and tiktok or rednote to check that login in Ego Lite.")
     parser.add_argument("channels", nargs="*", type=_channel_name, metavar="CHANNEL",
                         help=f"channels to check: {', '.join(NAMES)} (default: all except instagram, tiktok and rednote)")
@@ -380,12 +380,18 @@ def probe_linkedin(ctx, attempts):
 
 
 def probe_instagram(ctx, attempts):
-    result = instagram.run(SimpleNamespace(url=INSTAGRAM_POST, download=None), ctx)
+    result = instagram.run(SimpleNamespace(url=INSTAGRAM_POST, download=None, comments=0), ctx)
     attempts.extend(result["meta"]["attempts"])
     if result["error"]:
         raise _Failed(result["error"]["code"], result["error"]["message"])
     media = result["items"][0]["raw"]["media"]
-    return "Instagram post metadata and FastDL media links resolved", {"media_count": len(media)}
+    raw = {"media_count": len(media)}
+    attempt, failure = instagram.session.probe(ctx)
+    attempts.append(attempt)
+    if failure:
+        raise _Failed(*failure, raw=raw)
+    return ("Instagram post metadata and FastDL media links resolved. Ego Lite is signed in for search and comments.",
+            {**raw, "signed_in": True})
 
 
 def probe_login(ctx, attempts, channel, description):

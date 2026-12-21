@@ -12,7 +12,7 @@ This page has the full command syntax, what each source needs, and what each sou
 | YouTube | `rsrc youtube search QUERY`, `rsrc youtube read URL_OR_ID` (details and transcript) |
 | App Store | `rsrc appstore search NAME [--country CC]`, `rsrc appstore read ID_OR_URL_OR_NAME [--country CC] [--sort helpful] [--limit N] [--max-requests N]` |
 | LinkedIn | `rsrc linkedin read URL` (public post and comments) |
-| Instagram | `rsrc instagram read URL [--download DIR]` (public post or reel with media) |
+| Instagram | `rsrc instagram search QUERY [--limit 24] [--since YYYY-MM-DD]`, `rsrc instagram read URL [--download DIR] [--comments 20]` |
 | TikTok | `rsrc tiktok search QUERY [--limit N] [--since YYYY-MM-DD]`, `rsrc tiktok read URL_OR_ID [--comments N] [--words N]` (details, transcript and top-level comments) |
 | RedNote (Xiaohongshu) | `rsrc rednote search QUERY [--sort general\|latest\|likes\|comments\|saves] [--limit N] [--since YYYY-MM-DD]`, `rsrc rednote read URL [--comments N]` |
 | All | `rsrc check [CHANNEL…] [--live-x] [--live-reddit]` |
@@ -26,7 +26,7 @@ This page has the full command syntax, what each source needs, and what each sou
 | `youtube` | `yt-dlp`, installed with its `yt-dlp-ejs` scripts (Homebrew's `yt-dlp` has them). `youtube read` and `check youtube` also need `deno` 2.3.0 or newer |
 | `appstore` | Nothing. Apple's public storefront review feed can lag by a day or two |
 | `linkedin` | Nothing |
-| `instagram` | [Ego Lite](https://lite.ego.app/) running with `ego-browser` on PATH. `--download` also needs `curl` |
+| `instagram` | [Ego Lite](https://lite.ego.app/) running with `ego-browser` on PATH, signed in to Instagram for search, counts and comments. `--download` also needs `curl` |
 | `tiktok` | [Ego Lite](https://lite.ego.app/) running with `ego-browser` on PATH, signed in to TikTok |
 | `rednote` | [Ego Lite](https://lite.ego.app/) running with `ego-browser` on PATH, signed in at rednote.com |
 | `reddit` | For search, share links and live thread reads: [Ego Lite](https://lite.ego.app/) running, with its `ego-browser` command on your `PATH`, or Google Chrome after `rsrc reddit connect` (the `reddit-chrome` backend, experimental, which also runs on Linux, where Ego Lite does not). Without either, `reddit read` uses the Arctic Shift archive and needs nothing |
@@ -83,9 +83,9 @@ Read an iOS or Mac app by ID or URL to get the listing followed by written revie
 
 ## Instagram
 
-`rsrc instagram read URL [--download DIR]` reads a public photo post, carousel, or reel. It fetches the caption and author from Instagram, then submits the canonical post URL to FastDL in Ego Lite. No Instagram login is needed.
+`rsrc instagram search QUERY` returns up to 48 posts and reels with dates and counts. `rsrc instagram read URL` reads a public post, resolves its media through FastDL and tries to add counts and 20 top-level comments. Search and comments use the Instagram account signed in to Ego Lite. Use `--comments 0` for a public read without that login.
 
-The item has a thumbnail and expiring links in `raw.media`. Use `--download DIR` to save the files and get a local `path` for each. See the limits and error behavior in the [Instagram reference](../skills/research-sources/references/instagram.md). Run `rsrc check instagram` to test the two services with a public post.
+Use `--download DIR` to save the expiring links in `raw.media` as local files. Run `rsrc check instagram` to test the public read and login. See the [Instagram limits and errors](../skills/research-sources/references/instagram.md).
 
 ## TikTok
 
