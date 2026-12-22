@@ -22,7 +22,7 @@ HN_PROBE_URL = "https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage
 HN_FRONT_PAGE = json.dumps({"hits": json.loads(
     (Path(__file__).parent / "fixtures" / "hn_search.json").read_text(encoding="utf-8"))["hits"][:1]}).encode()
 APPLE_APP = (Path(__file__).parent / "fixtures/appstore/wiki.json").read_bytes()
-YOUTUBE_PROBE = ["yt-dlp", "--ignore-config", "--no-cookies-from-browser", "--retries", "0", "--extractor-retries", "0",
+YOUTUBE_PROBE = ["yt-dlp", "--ignore-config", "--no-update", "--no-cookies-from-browser", "--retries", "0", "--extractor-retries", "0",
                  "--no-playlist", "--dump-single-json", "--skip-download",
                  "--extractor-args", "youtube:player_client=default,-tv_samsung",
                  "https://www.youtube.com/watch?v=jNQXAC9IVRw"]
