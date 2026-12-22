@@ -57,7 +57,7 @@ Reddit uses your Reddit account when Ego Lite is signed in. Keep account volume 
 
 A share link costs one plain HTTP request to reddit.com outside the browser, without cookies.
 
-Reddit returns `not_found` for a missing thread and `blocked` for a private or banned community or a login wall. A removed post may still return its record and a removal notice in `meta.notes`.
+Reddit returns `not_found` for a missing thread or a private, banned or premium community, and `blocked` for a login wall. A removed post may still return its record and a removal notice in `meta.notes`.
 
 `rsrc reddit top` loads a community's Top tab (`/r/SUBREDDIT/top/?t=TIME`, default r/popular for the past day) and scrolls it, up to four times, until it has `--limit` posts. It returns each post's title, author, time, score and comment count, without bodies. In a named community, posts whose permalink names another community go to `meta.rejected`.
 

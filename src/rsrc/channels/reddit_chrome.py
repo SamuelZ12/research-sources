@@ -258,8 +258,11 @@ def batch(tab, input_, sleep, clock) -> dict:
                     wall = (
                         state.get("status") in (401, 403, 429)
                         or state.get("login_wall")
-                        or state.get("community_gate")
-                        or (not state.get("post") and any(m in text for m in markers))
+                        or (
+                            not state.get("post")
+                            and not state.get("community_gate")
+                            and any(m in text for m in markers)
+                        )
                     )
                     row = {"page": state}
                     break

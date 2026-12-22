@@ -172,6 +172,24 @@ for (const wall of [{ status: 429 }, { status: 403 }, { login_wall: true },
   });
 }
 
+test("a gated community does not stop the other threads", async () => {
+  const { result } = await batchReplay([{ community_gate: "r/x is private" }, fixture, fixture], [0, 5, 25]);
+  assert.equal(result.rows[0].page.community_gate, "r/x is private");
+  for (const row of result.rows.slice(1)) assert.equal(row.page.post.attrs.id, fixture.post.attrs.id);
+});
+
+test("a private community's form is read from the page, whatever its description says", async () => {
+  const read = expression => runInNewContext(expression, {
+    document: { title: "", body: { innerText: "Log in to continue" },
+                querySelector: selector => selector.includes("#protected-community-modal") ? {} : null },
+    location: { href: "https://www.reddit.com/r/x/comments/1/", pathname: "/r/x/comments/1/" },
+    performance: { getEntriesByType: () => [{ responseStatus: 200 }] },
+  });
+  const { result } = await batchReplay([read, fixture], [0, 25]);
+  assert.equal(result.rows[0].page.community_gate, "only approved members can view this community");
+  assert.equal(result.rows[1].page.post.attrs.id, fixture.post.attrs.id);
+});
+
 test("a slow navigation can time out without discarding another thread", async () => {
   const { result } = await batchReplay([new Error("navigation timed out"), fixture], [8, 0]);
   assert.equal(result.rows[0].error, "timeout");
@@ -381,6 +399,12 @@ test("a listing reads only the asked attributes of the feed's cards and scrolls 
   assert.equal(out.listing_page, true);
   assert.equal(out.search_page, false);
   assert.equal(out.community_gate, undefined);
+});
+
+// r/CenturyClub, Dec 21 2026: a private community's own form, with no guard-community-modal.
+test("an empty feed reports a private community's request form", async () => {
+  const out = await runListing(listingReplay([], { "#protected-community-modal": {} }), { limit: 5 });
+  assert.equal(out.community_gate, "only approved members can view this community");
 });
 
 test("an empty feed reports the community gate that replaced it and never scrolls", async () => {
