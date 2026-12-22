@@ -1,6 +1,6 @@
 # TikTok
 
-`tiktok` reads TikTok through the TikTok account signed in to your own Ego Lite browser. Each command opens one tiktok.com page in a temporary Ego task space and closes it at the end. TikTok's terms forbid automated collection, and TikTok sees these requests as that account. Keep volume low: per question, at most 2 searches and 5 video reads. Stop TikTok for the session on `blocked`, `rate_limited` or `auth_failed`.
+`tiktok` reads TikTok through the TikTok account signed in to your own Ego Lite browser. Each command opens one tiktok.com page in a temporary Ego task space and closes it at the end. TikTok's terms forbid automated collection, and TikTok sees these requests as that account. Keep volume low: per question, at most 2 searches and 5 video reads. Stop TikTok on `blocked`, `rate_limited` or `auth_failed` (how long: "Errors on TikTok").
 
 Cite video URLs from `items` only.
 

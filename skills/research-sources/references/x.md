@@ -50,7 +50,7 @@ If `x search` or `x timeline` stops at its request cap, the CLI puts a `warning`
 
 - With a Chrome connection, `x search` and `x timeline` use `x-chrome`.
 - Without a Chrome connection or a search order, a configured cookie pair selects `x-graphql`. With neither cookie, search uses public `fxtwitter`. A partial pair is `config`.
-- When public search fails and the user has X signed in to Ego Lite, use `rsrc x search --backend x-browser "Claude Code" --limit 10`. It searches inside that browser without exporting cookies. It needs at least two requests and runs one browser X command at a time. `RSRC_X_SEARCH=x-browser` makes it the default. Select it alone.
+- When public search fails with `upstream_error` or `network_error` and the user has X signed in to Ego Lite, use `rsrc x search --backend x-browser "Claude Code" --limit 10`. It searches inside that browser without exporting cookies. It needs at least two requests and runs one browser X command at a time. `RSRC_X_SEARCH=x-browser` makes it the default. Select it alone.
 - Otherwise `RSRC_X_SEARCH` can order FxTwitter and x-graphql. Only upstream and network errors permit fallback, within the shared request cap.
 
 The Google Chrome route is experimental, because X can refuse a first sign-in in the dedicated window. Suggest it only when the user has no Ego Lite and no cookie pair. To set it up, the user runs `rsrc x connect` and signs in to X in the dedicated window. `rsrc x search` and `rsrc x timeline` then reopen the dedicated browser if needed. For an existing debugging Chrome, the user connects with `rsrc x connect --cdp http://127.0.0.1:PORT`. `rsrc check x` checks the local endpoint without trying an X login.
