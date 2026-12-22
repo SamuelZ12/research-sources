@@ -354,6 +354,19 @@ def test_batch_stopped_on_first_thread_counts_one_request(run):
     assert out["meta"]["notes"][-1] == "1 thread page had already been requested when Reddit stopped the batch"
 
 
+def test_batch_continues_after_a_gated_community(run):
+    connection.save({}, ADDRESS, False, "reddit-chrome")
+    pages = {"/search/": (state_of(SEARCH), SEARCH["posts"], None), **thread_pages(SEARCH["posts"][:3])}
+    first = SEARCH["posts"][0]["context"]["post"]["id"]
+    # "log in to continue" can be the community's own description, not Reddit's login page.
+    gated = {"url": "https://www.reddit.com/c", "title": "", "page_text": "Log in to continue", "status": 200,
+             "search_page": False}
+    pages[f"/comments/{first[3:]}/"] = (gated, [], {"community_gate": "r/x is private", "post": None, "comments": []})
+    code, out = run(["search", "q", "--with-comments", "3"], FakeTab(pages))
+    assert code == 0 and [f["code"] for f in out["meta"]["failed"]] == ["not_found"]
+    assert sum(a["requests"] for a in out["meta"]["attempts"]) == 4
+
+
 def test_batch_times_each_thread_from_its_own_navigation():
     ticks = iter(range(10_000))
     tab = FakeTab(thread_pages(SEARCH["posts"][:3]))

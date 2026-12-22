@@ -302,7 +302,8 @@ def test_empty_feed_is_no_results(rsrc):
     ({"status": 404, "title": "r/zzqx"}, "not_found"),
     ({"page_text": BLOCK_TEXT}, "blocked"),
     ({"title": "Too Many Requests", "page_text": "whoa there, pardner! ..."}, "rate_limited"),
-    ({"listing_page": True, "community_gate": "r/zzqx is a private community"}, "blocked"),
+    ({"listing_page": True, "community_gate": "r/zzqx is a private community"}, "not_found"),
+    ({"status": 404, "community_gate": "r/zzqx is banned"}, "not_found"),
     ({"login_wall": True, "url": "https://www.reddit.com/login/"}, "blocked"),
     ({"title": "Reddit - Dive into anything", "page_text": "Home Popular"}, "upstream_error"),
 ])
@@ -634,8 +635,8 @@ def test_read_page_without_post_is_classified(rsrc, fields, code_):
 
 
 @pytest.mark.parametrize("state,code_,message", [
-    ("private", "blocked", "r/CenturyClub is private"),
-    ("banned", "blocked", "r/The_Donald is banned"),
+    ("private", "not_found", "r/CenturyClub is private"),
+    ("banned", "not_found", "r/The_Donald is banned"),
     ("login", "blocked", "requires login"),
     ("missing", "not_found", "no such post"),
 ])
@@ -763,6 +764,17 @@ def test_block_cancels_pending_threads_and_preserves_all_posts(rsrc, failure, co
         r["context"]["post"]["id"] for r in SEARCH["posts"]]
     assert out["items"][1]["raw"]["kind"] == "comment"
     assert len(out["meta"]["failed"]) == 1 and out["meta"]["failed"][0]["code"] == code_
+
+
+def test_a_gated_community_fails_only_its_own_thread(rsrc):
+    third = SEARCH["posts"][2]["context"]["post"]["id"]
+    fake = FakeEgo(printed(SEARCH), batch_pages(best_thread(), page(**READ_STATES["private"]), best_thread(third)))
+    code, out = rsrc(["search", "q", "--with-comments", "3"], fake)
+    assert code == 0 and out["ok"]
+    assert [f["code"] for f in out["meta"]["failed"]] == ["not_found"]
+    assert "r/CenturyClub is private" in out["meta"]["failed"][0]["message"]
+    assert {i["raw"]["attrs"]["postid"] for i in out["items"] if i["raw"]["kind"] == "comment"} == {
+        SEARCH["posts"][0]["context"]["post"]["id"], third}
 
 
 def test_search_rejects_unconfirmed_sort_and_wrong_parent(rsrc):
