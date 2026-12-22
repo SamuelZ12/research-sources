@@ -35,5 +35,5 @@ Signed-in commands open one Instagram page in a temporary Ego Lite task space. P
 
 - `usage` or `url_mismatch`: verify the post address and flags.
 - `not_found`: the post or its media is missing or private.
-- `blocked`, `rate_limited` or `auth_failed`: stop all Instagram commands and Instagram pages in Ego Lite for the session. Do not retry. For `auth_failed`, ask the user to sign in to Instagram in Ego Lite.
+- `blocked`, `rate_limited` or `auth_failed`: stop all Instagram commands and Instagram pages in Ego Lite for the session. Do not retry. For `auth_failed`, ask the user to sign in to Instagram in Ego Lite, and rerun once they say it is done.
 - `upstream_error`: FastDL may have failed or Instagram's response may have changed. Report the failure.

@@ -55,7 +55,7 @@ Each lookup prints one JSON object. `meta.returned` counts rows, not total match
 - `meta.notes`: upstream notes, for example `N post(s) outside their date window dropped`. A note that a newer `rsrc` is out ends with the command that updates it: run it.
 - On a failure midway, partial results stay in `items` and are usable.
 
-**Cite only URLs this tool returned in `items`** (a YouTube one may gain a `t=` timestamp). An x.com URL from anywhere else (Grok, a web page, a summary) gets checked with `rsrc x read` before you quote or count it.
+**Cite only URLs this tool returned in `items`** (a YouTube one may gain a `&t=` timestamp). An x.com URL from anywhere else (Grok, a web page, a summary) gets checked with `rsrc x read` before you quote or count it.
 
 ## Act on the result
 
@@ -81,7 +81,7 @@ The channel's file lists the messages that change an action below. Check it befo
 | `network_error` | Rerun once. If it repeats, report the channel as unreachable |
 | `timeout` | Report it. Rerun once only if the question needs that channel |
 
-**Stop scope.** A stop lasts for the session, with two exceptions: signed-in X gives a retry time, or the user says they finished the sign-in or human check you asked for. Then rerun once.
+**Stop scope.** A stop lasts for the session, with two exceptions: signed-in X gives a retry time, or the user says they finished the sign-in, human check or setup fix you asked for. Then rerun once.
 
 - **X.** Use the envelope's `backend` to identify which backend stopped. A stop from FxTwitter (`search`, `read`, `thread`, `replies` or `timeline`) ends all `rsrc x`. After a signed-in X backend stops, stop search and timeline on that account. For `rate_limited` with `meta.retry_at`, never retry or route around it before that time. You may rerun after it. Without `retry_at`, stop for the session. `x read` and `x replies` may verify specific URLs, and never stand in for a search. `blocked` on `x read` or `check --live-x` covers that one post only.
 - **Reddit.** `rate_limited` or `blocked` stops all Reddit access: `rsrc reddit` and any Reddit page in Ego or the rsrc Chrome window, which share the same browser and account.
