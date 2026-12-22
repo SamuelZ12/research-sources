@@ -14,6 +14,7 @@ For opinions from the leading search results, put `--with-comments` after the qu
 - A pinned comment is skipped and named in `meta.notes`.
 - When fewer than three comments are readable, quote the per-thread reason in `meta.notes`: all comments accounted for, or completeness unconfirmed at the 15 s deadline.
 - Check `meta.failed` for missing comment groups even on exit 0. If every selected thread fails, the first error is returned.
+- `--subreddit` with a private or banned community exits `66`, as if nothing matched. Before you report that a community has no posts on a topic, run `top` on it, which names the restriction.
 - A block, login wall or rate limit ends the batch with exit 1. All search posts and fully read comment groups remain in search order. Check `meta.notes` for the number of thread pages already requested and `meta.attempts` for cancelled reads. Then stop Reddit access for the session.
 
 For handpicked threads, search first and use `reddit read` on your choices.
@@ -23,7 +24,7 @@ For handpicked threads, search first and use `reddit read` on your choices.
 `top` returns a community's Top tab for a period, in Reddit's order: title, author, time, score and comment count. Without a name it reads r/popular, Reddit's feed across communities; `all` works the same way. It does not return post bodies or comments. Use `reddit read` on the posts you pick.
 
 - In a named community, a post whose permalink names another community is dropped into `meta.rejected` as `url_mismatch`. When every post is, the command fails with `url_mismatch`.
-- An empty feed (a quiet community in the past hour) exits `66`. A missing community returns `not_found`, and a private or gated one `blocked`.
+- An empty feed (a quiet community in the past hour) exits `66`. A missing, private, banned or premium community returns `not_found`, and the message says which when Reddit does.
 - Fewer posts than `--limit` comes with a note saying whether Reddit loaded no more or the scroll cap was reached.
 
 ## Read
@@ -36,7 +37,7 @@ A missing or removed linked comment returns `not_found`, and one that had not re
 
 A share link (`reddit.com/r/…/s/…`) costs one extra request, which finds the post it leads to. When that request fails with `upstream_error`, open the link in a browser and pass the `/comments/` URL it lands on.
 
-Missing threads return `not_found`. Private or banned communities and login walls return `blocked`. A removed thread can still have a post record. Check `meta.notes` for the removal notice.
+Missing threads and threads in a private, banned or premium community return `not_found`: skip them and keep reading Reddit. A login wall returns `blocked`. A removed thread can still have a post record. Check `meta.notes` for the removal notice.
 
 ## Archive reads without Ego Lite
 

@@ -232,7 +232,7 @@ def run_top(args, ctx) -> dict:
     records = page.get("posts") or []
     if not records:
         failure = access_failure(page)
-        if not failure and page.get("status") == 404:
+        if not failure and page.get("status") == 404 and not page.get("community_gate"):
             failure = "not_found", f"no such community: r/{subreddit}"
         # An empty feed is a real answer (a quiet community in the past hour); anything else fails.
         if not failure and page.get("listing_page") and not page.get("community_gate") \
@@ -636,7 +636,7 @@ def _load_chrome(ctx, input_: dict) -> tuple[dict | None, tuple[str, str] | None
     ms = env.elapsed_ms(started)
     if input_["action"] != "batch" and not page.get("posts") and not page.get("post") and \
             not page.get("search_page") and not page.get("listing_page") and \
-            checks.is_block_page(page.get("title"), page.get("page_text")):
+            not page.get("community_gate") and checks.is_block_page(page.get("title"), page.get("page_text")):
         message = (f"Reddit showed a human check or block page at {page.get('url') or 'the page'}. "
                    "If it is a check, open it in the rsrc Chrome profile (rsrc reddit connect opens that "
                    "window), complete the check, then rerun once.")
@@ -700,13 +700,14 @@ def page_failure(page: dict, action: str) -> tuple[str, str]:
     title, text = page.get("title") or "", page.get("page_text") or ""
     haystack = f"{title}\n{text[:checks.TEXT_WINDOW]}".lower()
     where = page.get("url") or "the page"
+    # A private, banned or premium community says nothing about access to the rest of Reddit.
+    if action in ("read", "top") and page.get("community_gate"):
+        return "not_found", f"this account cannot view the community at {where}: {page['community_gate']}"
     # Reddit also puts its rate-limit greeting on the network-security block page.
     if "blocked by network security" in haystack:
         return "blocked", f"Reddit blocked access at {where}"
     if any(marker in haystack for marker in RATE_MARKERS):
         return "rate_limited", f"Reddit rate-limited the session at {where}; stop and retry later"
-    if action in ("read", "top") and page.get("community_gate"):
-        return "blocked", f"Reddit restricted access at {where}: {page['community_gate']}"
     if action in ("read", "top") and page.get("login_wall"):
         return "blocked", f"Reddit requires login at {where}"
     if checks.is_block_page(title, text):

@@ -38,6 +38,9 @@ function readGate() {
   // What stands in for an empty feed: a community gate or a login wall (readThread checks the same).
   const communityGate = document.querySelector('guard-community-modal [slot="title"]');
   if (communityGate) return { community_gate: communityGate.textContent.trim() };
+  if (document.querySelector("#protected-community-modal")) {
+    return { community_gate: "only approved members can view this community" };
+  }
   if (/^\/login\/?$/.test(location.pathname) && document.querySelector('form[action$="/account/login"]')) {
     return { login_wall: true };
   }
@@ -63,7 +66,7 @@ function threadReady(comment) {
 
 function previewReady(markers) {
   const status = performance.getEntriesByType("navigation")[0]?.responseStatus;
-  if ([401, 403, 429].includes(status) || document.querySelector("guard-community-modal")) return true;
+  if ([401, 403, 429].includes(status) || document.querySelector("guard-community-modal, #protected-community-modal")) return true;
   const post = document.querySelector("shreddit-post");
   if (post) return true;
   if (/^\/login\/?$/.test(location.pathname) && document.querySelector('form[action$="/account/login"]')) return true;
@@ -86,6 +89,9 @@ function readThread(attrs) {
   const hasBody = (body) => !!body && (!!body.innerText.trim() || !!body.querySelector?.("img[src], video[src], video source[src], iframe[src]"));
   const communityGate = document.querySelector('guard-community-modal [slot="title"]');
   if (communityGate) return { community_gate: communityGate.textContent.trim() };
+  if (document.querySelector("#protected-community-modal")) {
+    return { community_gate: "only approved members can view this community" };
+  }
   if (/^\/login\/?$/.test(location.pathname) && document.querySelector('form[action$="/account/login"]')) {
     return { login_wall: true };
   }
@@ -276,8 +282,8 @@ async function loadBatch(task) {
         }
         if (state && !state.waiting) {
           const text = (state.title + "\n" + state.page_text).toLowerCase();
-          const wall = [401, 403, 429].includes(state.status) || state.login_wall || state.community_gate ||
-            (!state.post && markers.some(marker => text.includes(marker)));
+          const wall = [401, 403, 429].includes(state.status) || state.login_wall ||
+            (!state.post && !state.community_gate && markers.some(marker => text.includes(marker)));
           row = { page: state };
           if (wall) { stopped = true; signalStop(); }
           break;
