@@ -423,14 +423,14 @@ def run_read(args, ctx) -> dict:
     page, failure, attempt = _load(ctx, {"action": "read", "url": url, "comment": comment,
                                          "attrs": {"post": POST_ATTRS, "comment": COMMENT_ATTRS}}, backend)
     meta["attempts"].append(attempt)
-    if not failure and comment:
+    if not failure and (comment or not page.get("post")):
         failure = access_failure(page)
     if failure:
         attempt["outcome"] = failure[0]
         return env.envelope(CHANNEL, "read", input_, backend, meta=meta, error=env.error(*failure))
     if not page.get("post"):
         code, message = page_failure(page, "read")
-        if comment and code == "not_found":
+        if comment and code == "not_found" and not page.get("community_gate"):
             if page.get("status") == 200:
                 code, message = "url_mismatch", f"Reddit did not resolve {comment} under t3_{post_id}"
             else:

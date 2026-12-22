@@ -646,6 +646,15 @@ def test_recorded_thread_walls(rsrc, state, code_, message):
     assert out["error"]["code"] == code_ and message in out["error"]["message"]
 
 
+@pytest.mark.parametrize("status,code_,message", [
+    (200, "not_found", "r/CenturyClub is private"), (404, "not_found", "r/CenturyClub is private"),
+    (403, "blocked", "HTTP 403"), (429, "rate_limited", "HTTP 429")])
+@pytest.mark.parametrize("target", ["ib3lzb", "https://www.reddit.com/r/science/comments/ib3lzb/x/g1abcde/"])
+def test_a_gate_keeps_its_reason_and_a_refusing_status_still_stops(rsrc, target, status, code_, message):
+    code, out = rsrc(["read", target], FakeEgo(printed(page(**{**READ_STATES["private"], "status": status}))))
+    assert code == 1 and out["error"]["code"] == code_ and message in out["error"]["message"]
+
+
 def test_recorded_network_block_keeps_its_diagnosis(rsrc):
     html = (FIXTURES / "block_reddit.html").read_text(encoding="utf-8")
     code, out = rsrc(["read", "ib3lzb"], FakeEgo(printed(page(page_text=html))))

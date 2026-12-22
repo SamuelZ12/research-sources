@@ -178,6 +178,18 @@ test("a gated community does not stop the other threads", async () => {
   for (const row of result.rows.slice(1)) assert.equal(row.page.post.attrs.id, fixture.post.attrs.id);
 });
 
+test("a private community's form is read from the page, whatever its description says", async () => {
+  const read = expression => runInNewContext(expression, {
+    document: { title: "", body: { innerText: "Log in to continue" },
+                querySelector: selector => selector.includes("#protected-community-modal") ? {} : null },
+    location: { href: "https://www.reddit.com/r/x/comments/1/", pathname: "/r/x/comments/1/" },
+    performance: { getEntriesByType: () => [{ responseStatus: 200 }] },
+  });
+  const { result } = await batchReplay([read, fixture], [0, 25]);
+  assert.equal(result.rows[0].page.community_gate, "only approved members can view this community");
+  assert.equal(result.rows[1].page.post.attrs.id, fixture.post.attrs.id);
+});
+
 test("a slow navigation can time out without discarding another thread", async () => {
   const { result } = await batchReplay([new Error("navigation timed out"), fixture], [8, 0]);
   assert.equal(result.rows[0].error, "timeout");
