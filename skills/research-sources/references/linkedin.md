@@ -27,5 +27,5 @@ Item one contains the post text and available counts. Later items are public com
 - `usage`: check the post address.
 - `not_found`: report that LinkedIn has no public post with that ID. The post is missing or not public.
 - `url_mismatch`: discard the answer and verify the address.
-- `blocked`, `rate_limited` or `auth_failed`: stop LinkedIn access for the session and wait.
+- `blocked`, `rate_limited` or `auth_failed`: stop LinkedIn access for the session and report it. `rsrc` never uses a LinkedIn login, so do not ask for a sign-in.
 - `network_error` or `upstream_error`: report the read failure.
