@@ -23,4 +23,3 @@ The one item has the name in `author`, the About text (cut short by LinkedIn) in
 ## Errors on LinkedIn
 
 - `blocked`, `rate_limited` or `auth_failed`: stop LinkedIn access for the session and report it. `rsrc` never uses a LinkedIn login, so do not ask for a sign-in.
-- Other codes: follow "Act on the result" in `SKILL.md`.

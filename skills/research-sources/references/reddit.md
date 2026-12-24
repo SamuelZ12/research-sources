@@ -11,7 +11,7 @@ Search returns what Reddit's own search page shows: title, a snippet, score and 
 For opinions from the leading search results, put `--with-comments` after the query. It spends one thread read on each of the first N hits (default 3, allowed 1 to 5), and the thread pages start together in Ego Lite, or one after another in Chrome.
 
 - Each search post (`raw.kind: post`) precedes up to three readable top-level comments (`raw.kind: comment`) in Reddit's Best order. Match `raw.attrs.postid` to the post ID.
-- Pinned comments are skipped, and `meta.notes` counts them.
+- Pinned comments are skipped. Use `reddit read` when they matter.
 - When fewer than three comments are readable, quote the per-thread reason in `meta.notes`: all comments accounted for, or completeness unconfirmed at the 15 s deadline.
 - Check `meta.failed` for missing comment groups even on exit 0. If every selected thread fails, the first error is returned.
 - `--subreddit` with a private or banned community exits `66`, as if nothing matched. Before you report that a community has no posts on a topic, run `top` on it, which names the restriction.

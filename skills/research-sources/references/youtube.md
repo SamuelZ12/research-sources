@@ -4,7 +4,7 @@
 
 ## Search
 
-`youtube search` returns what YouTube's results page shows, in YouTube's relevance order and unfiltered (at most 20): title, channel, a description snippet in `text`, and views.
+`youtube search` returns up to 20 distinct videos in YouTube's relevance order, skipping channels and playlists: title, channel, a description snippet in `text`, and views.
 
 - Search has no likes, no transcript and no date filter. Run `youtube read` on the videos that matter.
 - Treat `published_at` as an approximate calendar date derived from the displayed age, or null if unavailable. Read the video for its exact date.

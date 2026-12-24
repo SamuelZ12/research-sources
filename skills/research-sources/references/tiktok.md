@@ -4,7 +4,7 @@
 
 ## Search
 
-`rsrc tiktok search QUERY [--limit 12] [--since YYYY-MM-DD]` returns what the Videos tab of TikTok's search shows, in TikTok's order. The most is 36.
+`rsrc tiktok search QUERY [--limit 12] [--since YYYY-MM-DD]` returns what the Videos tab of TikTok's search shows, in TikTok's order.
 
 - Each item is one video (`raw.kind: video`): its URL, the author's handle, the publish time, the caption in `text`, and views, likes, comments, shares and saves in `engagement`.
 - `raw` has the author's display name (`nickname`), `verified`, `duration` in seconds, the caption's `language`, and `captions`, which says whether the video has a caption track.

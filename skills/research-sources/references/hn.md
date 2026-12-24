@@ -6,7 +6,7 @@
 
 `hn search` returns stories only, in Algolia's order. Use `--sort date` for newest first. `--until` is exclusive. Without `--since` it searches all time.
 
-Search does not drop low-scoring stories. `meta.matches` (or `meta.estimated_matches`) gives the total when Algolia supplies one, so compare it with the number returned. Weigh a story by its `engagement` (points, comments), and use `hn read` for the comments on the threads that matter.
+Search does not drop low-scoring stories. Compare `meta.returned` with `meta.matches` for the exact total. `meta.estimated_matches` is only an estimate. Weigh a story by its `engagement` (points, comments), and use `hn read` for the comments on the threads that matter.
 
 An item's `url` is the Hacker News discussion. The linked article is `raw.url` on a search item and `raw.item.url` on a read item. An Ask HN or Tell HN text post has no linked article.
 
