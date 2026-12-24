@@ -2,11 +2,9 @@
 
 `tiktok` reads TikTok through the TikTok account signed in to your own Ego Lite browser. Each command opens one tiktok.com page in a temporary Ego task space and closes it at the end. TikTok's terms forbid automated collection, and TikTok sees these requests as that account. Keep volume low: per question, at most 2 searches and 5 video reads. Stop TikTok on `blocked`, `rate_limited` or `auth_failed` (how long: "Errors on TikTok").
 
-Cite video URLs from `items` only.
-
 ## Search
 
-`rsrc tiktok search QUERY [--limit 12] [--since YYYY-MM-DD]` returns what the Videos tab of TikTok's search shows, in TikTok's order. The default is 12 videos and the most is 36.
+`rsrc tiktok search QUERY [--limit 12] [--since YYYY-MM-DD]` returns what the Videos tab of TikTok's search shows, in TikTok's order.
 
 - Each item is one video (`raw.kind: video`): its URL, the author's handle, the publish time, the caption in `text`, and views, likes, comments, shares and saves in `engagement`.
 - `raw` has the author's display name (`nickname`), `verified`, `duration` in seconds, the caption's `language`, and `captions`, which says whether the video has a caption track.
@@ -31,15 +29,14 @@ Every page load, scroll and request in the page waits at least 1.5 seconds after
 
 - Search loads one search page, checks the login, and scrolls up to twice for more results. A scroll that loads nothing gets one more paced try. That is at most 3 result pages.
 - Read loads TikTok's Explore page, checks the login, then asks for the video's details and one comment page per 20 comments, plus one. That is at most 6 comment pages. It then makes one request to TikTok's file server for the caption file.
-- A block or rate limit stops the command at once. Items read before it stay in `items`.
+- A block or rate limit stops the command at once.
 
-`rsrc check tiktok` loads the Explore page once and checks that Ego Lite is signed in to TikTok. Run it by name. A bare `rsrc check` skips TikTok.
+`rsrc check tiktok` loads the Explore page once and checks that Ego Lite is signed in to TikTok.
 
 ## Errors on TikTok
 
 - `auth_failed`: TikTok answered that Ego Lite is not signed in to TikTok. Ask the user to sign in to TikTok in Ego Lite. Stop TikTok until they say it is done.
 - `blocked`: TikTok showed a captcha or verification page, or refused the request. Stop TikTok for the session.
 - `rate_limited`: stop TikTok for the session. Never retry.
-- `not_found`: the video does not exist or is private.
 - `config` saying `ego-browser not found`: ask the user to install and open Ego Lite.
 - `upstream_error` whose message says `shape rsrc does not recognize` or `the page may have changed` will not fix itself. Report it and do not rerun.

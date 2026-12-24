@@ -7,7 +7,7 @@ description: Use for direct reads or searches web search misses on X/Twitter, Li
 
 `rsrc` is read-only. For GitHub, use the `gh` CLI. Web search covers everything else.
 
-Run `rsrc …` or, without an install, `uvx research-sources …`. Bare `rsrc` lists commands and local tools without contacting sites. `rsrc --version` prints the version. Use `meta.help` for syntax before calling `--help`. Spell out flags.
+Run `rsrc …` or, without an install, `uvx research-sources …`. Bare `rsrc` lists commands and local tools without contacting sites. Use `meta.help` for syntax before calling `--help`. Spell out flags.
 
 ## Pick the channel
 
@@ -44,7 +44,7 @@ No command searches several sites at once. For "what are people saying about TOP
 
 ## Read the envelope
 
-Each lookup prints one JSON object. `meta.returned` counts rows, not total matches. HN search can give `meta.matches` or `meta.estimated_matches`. HN reads give `meta.readable_comments`. Apple may supply `meta.storefront_review_count`. `meta.help` can suggest a read command. Substitute the returned ID or URL.
+Each lookup prints one JSON object. `meta.returned` counts rows, not total matches. `meta.help` can suggest a read command. Substitute the returned ID or URL.
 
 - `ok`, `error` (`null` or `{"code", "message"}`), and `items`. By default each item has `id`, `url`, `title`, `author`, `published_at`, `text`, `source`, `engagement` and `raw`. A missing top-level item field is `null`. Engagement counts are live.
 - `meta.sources` (`check` only): the outcome per channel, `ok` or an error code. `ok` can be true while some channels failed, so read every entry.
@@ -53,7 +53,6 @@ Each lookup prints one JSON object. `meta.returned` counts rows, not total match
 - `meta.truncated: "request_cap"`: the request budget ran out. Check `error` and which items arrived before you use a partial answer.
 - `meta.truncated: "rate_limited"` (signed-in X): the account's request reserve ran out partway. The items are partial, and the next search or timeline on that account waits until `meta.retry_at`.
 - `meta.notes`: upstream notes, for example `N post(s) outside their date window dropped`. A note that a newer `rsrc` is out ends with the command that updates it: run it.
-- On a failure midway, partial results stay in `items` and are usable.
 
 **Cite only URLs this tool returned in `items`** (a YouTube one may gain a `&t=` timestamp). An x.com URL from anywhere else (Grok, a web page, a summary) gets checked with `rsrc x read` before you quote or count it.
 
@@ -92,4 +91,4 @@ The channel's file lists the messages that change an action below. Check it befo
 - **RedNote.** `blocked`, `rate_limited` or `auth_failed` stops all `rsrc rednote`, `check rednote` and any RedNote page in Ego Lite.
 - **Hacker News and the App Store.** `rate_limited` stops the whole channel.
 
-**Check.** After an unexpected failure, check the affected channel by name. Skip channels already stopped. A bare `rsrc check` probes a public LinkedIn post, a public App Store search, the HN front page, YouTube metadata through yt-dlp, local X settings and the local Ego Lite connection (without Ego Lite, the saved Chrome connection if there is one, else one archived Reddit thread from Arctic Shift). `--live-x` adds a public post read, and a FxTwitter search if FxTwitter is in the search order. It never proves signed-in X search. `--live-reddit` adds a Reddit search page in Ego Lite or the configured Chrome. `rsrc check instagram` probes one public post and its FastDL media links, then checks the Instagram login in Ego Lite. `rsrc check tiktok` loads one TikTok page in Ego Lite and checks the login. `rsrc check rednote` loads Explore in Ego Lite and checks the RedNote login. The bare check skips Instagram, TikTok and RedNote.
+**Check.** After an unexpected failure, check the affected channel by name. Skip channels already stopped. A bare `rsrc check` probes a public LinkedIn post, a public App Store search, the HN front page, YouTube metadata through yt-dlp, local X settings and the local Ego Lite connection (without Ego Lite, the saved Chrome connection if there is one, else one archived Reddit thread from Arctic Shift). `--live-x` adds a public post read, and a FxTwitter search if FxTwitter is in the search order. It never proves signed-in X search. `--live-reddit` adds a Reddit search page in Ego Lite or the configured Chrome. The bare check skips Instagram, TikTok and RedNote: check those by name.

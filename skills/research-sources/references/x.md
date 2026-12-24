@@ -6,7 +6,7 @@ X posts identify their source as `fxtwitter`, `x-graphql`, `x-browser`, `x-chrom
 
 ## One post or article
 
-`x read` accepts a post ID or a status or article URL on x.com or twitter.com. Use `x.com/HANDLE/article/POST_ID` for an article URL. If you have an `x.com/i/article/ARTICLE_ID` link, pass the post that links to the article instead.
+For an article, use `x.com/HANDLE/article/POST_ID` as the URL. If you have an `x.com/i/article/ARTICLE_ID` link, pass the post that links to the article instead.
 
 For a post with an article from FxTwitter, `title` and `text` contain the article title and body as Markdown: headings, lists, quotes, code fences, bold and italic, links in place as `[text](URL)`, the cover and inline images as `![image](URL)`, and embedded posts as `[post: URL]`. `raw.article.links` and `raw.article.images` list the addresses. An embed FxTwitter does not resolve shows as a marker such as `[image]`. The item ID and URL identify the publishing post, and `raw.text` keeps the post text. When the source supplies a poll, `text` adds its choices and reported vote counts or percentages. `raw.text` has the post text without the result, and `raw.poll` holds the poll separately. Supplied polls on quoted posts are in `raw.quoted.poll`. The syndication fallback can report counts without percentages. For ordinary posts, `text` contains the post text.
 
@@ -32,7 +32,7 @@ FxTwitter can cut long threads short without warning. `meta.notes` gives the num
 
 `x timeline` takes a handle, `@handle` or an x.com account URL. It returns the account first, then its timeline: posts, reposts and its replies to itself, newest first.
 
-- On the account item, `title` is the display name, `text` the bio and `published_at` the join date. `engagement` has `followers`, `following` and `posts`. `raw` has `location`, `website` and `verification`.
+- On the account item, `title` is the display name, `text` the bio and `published_at` the join date.
 - A repost sits where the account reposted it and keeps the original post's date. Its `author` is the account that wrote it, and the reposting handle is in `raw.reposted_by`.
 - When `meta.notes` says none of the posts is by the handle, there is no account item.
 
@@ -46,7 +46,7 @@ FxTwitter's timeline also answers 404 for real accounts. Its `upstream_error` ca
 
 Read `backend`, `meta.attempts` and `meta.notes` to see what answered or failed.
 
-If `x search` or `x timeline` stops at its request cap, the CLI puts a `warning` before `items` and prints it on stderr. Report that the results are partial and give the returned post count, even if `ok` is true. Zero posts on a capped run does not establish that none matched. A limit is a maximum, not a count of all matches.
+If `x search` or `x timeline` stops at its request cap, the CLI puts a `warning` before `items` and prints it on stderr. Report that the results are partial and give the returned post count, even if `ok` is true.
 
 - With a Chrome connection, `x search` and `x timeline` use `x-chrome`.
 - Without a Chrome connection or a search order, a configured cookie pair selects `x-graphql`. With neither cookie, search uses public `fxtwitter`. A partial pair is `config`.
@@ -84,7 +84,7 @@ Operators that answer a question no other command does:
 | Quote posts about a topic | `<words> filter:quote` |
 | Posts by members of a public List | `list:<List ID>` |
 
-Give dates only through `--since` and `--until` (YYYY-MM-DD, UTC). `--until` is exclusive, so `--until 2026-11-01` covers October 31. A query that combines date flags with `since:` or `until:` returns `usage`.
+Give dates only through `--since` and `--until` (YYYY-MM-DD, UTC). `--until` is exclusive, so `--until 2026-11-01` covers October 31.
 
 ## Errors on X
 
