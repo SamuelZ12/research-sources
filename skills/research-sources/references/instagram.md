@@ -1,12 +1,12 @@
 # Instagram
 
-Search, counts and comments use the Instagram account signed in to Ego Lite. Use a spare account. Access is read-only, but Instagram sees the requests as that account. Keep volume low. Per question, run at most 3 searches and 5 reads with comments. Stop Instagram for the session at the first captcha or rate limit.
+Search, counts and comments use the Instagram account signed in to Ego Lite. Use a spare account. Access is read-only, but Instagram sees the requests as that account. Per question, run at most 3 searches and 5 reads with comments. Stop Instagram for the session at the first captcha or rate limit.
 
 rsrc opens pages in Ego Lite's default profile. If Instagram is signed in to another profile, the user sets `RSRC_EGO_PROFILE` to that profile's ID. Do not set it yourself.
 
 ## Search
 
-`rsrc instagram search QUERY [--limit 24] [--since YYYY-MM-DD]` returns up to 48 posts in Instagram's keyword search order. Cite the URLs in `items`.
+`rsrc instagram search QUERY [--limit 24] [--since YYYY-MM-DD]` returns up to 48 posts in Instagram's keyword search order.
 
 - Each item has the shortcode, URL, author handle, UTC publish time and caption when available. `raw.kind` is `post`, `carousel` or `reel`. `raw.pk` is the numeric media ID as a string.
 - `engagement` includes the available likes, comments and views. Hidden likes and views are omitted.
@@ -29,11 +29,10 @@ Every read gets Instagram's public preview and submits the canonical post URL to
 
 Signed-in commands open one Instagram page in a temporary Ego Lite task space. Page loads, scrolls and in-page requests start at least 1.5 seconds apart. Search scrolls at most once for a second page. A comment read requests media details and up to 10 comment pages. Downloads make one request per file, limited to 512 MiB and 180 seconds each.
 
-`rsrc check instagram` probes one public post and its FastDL media links, then checks the Instagram login in Ego Lite. It downloads no files. A bare `rsrc check` skips Instagram.
+`rsrc check instagram` probes one public post and its FastDL media links, then checks the Instagram login in Ego Lite. It downloads no files.
 
 ## Errors on Instagram
 
-- `usage` or `url_mismatch`: verify the post address and flags.
 - `not_found`: the post or its media is missing or private.
-- `blocked`, `rate_limited` or `auth_failed`: stop all Instagram commands and Instagram pages in Ego Lite for the session. Do not retry. For `auth_failed`, ask the user to sign in to Instagram in Ego Lite, and rerun once they say it is done.
+- `blocked`, `rate_limited` or `auth_failed`: stop all Instagram commands, `rsrc check instagram` and Instagram pages in Ego Lite for the session. Do not retry. For `auth_failed`, ask the user to sign in to Instagram in Ego Lite, and rerun once they say it is done.
 - `upstream_error`: FastDL may have failed or Instagram's response may have changed. Report the failure.

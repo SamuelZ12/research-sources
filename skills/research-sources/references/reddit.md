@@ -2,7 +2,7 @@
 
 `reddit` loads real reddit.com pages in a background tab of your own Ego Lite browser, or, where Ego Lite is not installed, of the dedicated rsrc Chrome profile set up with `rsrc reddit connect` (`backend: reddit-chrome`). The Chrome route is experimental, because Reddit can answer it with a verification challenge; suggest it only when the user has no Ego Lite. The commands act as the Reddit account signed in to that browser, so keep volume low: per question, at most 3 searches or top listings together, and 5 thread reads.
 
-Cite thread or comment URLs from `items` only. A comment's `url` is its permalink.
+A comment's `url` is its permalink.
 
 ## Search
 
@@ -11,13 +11,11 @@ Search returns what Reddit's own search page shows: title, a snippet, score and 
 For opinions from the leading search results, put `--with-comments` after the query. It spends one thread read on each of the first N hits (default 3, allowed 1 to 5), and the thread pages start together in Ego Lite, or one after another in Chrome.
 
 - Each search post (`raw.kind: post`) precedes up to three readable top-level comments (`raw.kind: comment`) in Reddit's Best order. Match `raw.attrs.postid` to the post ID.
-- A pinned comment is skipped and named in `meta.notes`.
+- Pinned comments are skipped, and `meta.notes` counts them.
 - When fewer than three comments are readable, quote the per-thread reason in `meta.notes`: all comments accounted for, or completeness unconfirmed at the 15 s deadline.
 - Check `meta.failed` for missing comment groups even on exit 0. If every selected thread fails, the first error is returned.
 - `--subreddit` with a private or banned community exits `66`, as if nothing matched. Before you report that a community has no posts on a topic, run `top` on it, which names the restriction.
 - A block, login wall or rate limit ends the batch with exit 1. All search posts and fully read comment groups remain in search order. Check `meta.notes` for the number of thread pages already requested and `meta.attempts` for cancelled reads. Then stop Reddit access for the session.
-
-For handpicked threads, search first and use `reddit read` on your choices.
 
 ## Top
 
@@ -45,14 +43,11 @@ When neither `ego-browser` nor a Chrome connection is set up, `reddit read` answ
 
 An archive answer is a snapshot. Before you quote a score or comment count, read `meta.notes` for the capture time and say the figure is as of then.
 
-- Comments are ranked by archived score, and at most 200 are fetched. The notes say how many the archive supplied against the post's count.
+- Comments are ranked by archived score, and at most 200 are fetched.
 - A comment permalink returns the post, the linked comment, and its archived replies. An empty branch can cost one extra request to check where the comment belongs.
 - Deleted or removed items appear as `[deleted]` or `[removed]`.
 - A reply whose parent is outside the fetched tree has a null `raw.attrs.depth`.
-- Only `--sort top` is accepted.
-- `not_found` means the archive has no such post or comment.
-- For an `/s/` link, get the `/comments/` URL or post ID first.
-- `rate_limited` stops archive reads for the session.
+- `rate_limited` stops all Reddit access for the session, browser reads included.
 
 ## Errors on Reddit
 
