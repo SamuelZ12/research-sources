@@ -32,6 +32,7 @@ Before your first command on a channel, read that channel's file. The files are 
 | App Store listings and written reviews in a storefront | `rsrc appstore search NAME [--country CC]`, `rsrc appstore read ID_OR_URL_OR_NAME [--country CC] [--sort helpful] [--limit N] [--max-requests N]` | `references/appstore.md` |
 | A public LinkedIn post and its comments | `rsrc linkedin read URL` | `references/linkedin.md` |
 | Who a LinkedIn profile belongs to: name, company, location, first school, followers | `rsrc linkedin profile URL` | `references/linkedin.md` |
+| A person's headline, dated work history, education, recent posts, or connection to the user | `rsrc linkedin full URL [--sections experience,education,posts]` (the user's login, off by default) | `references/linkedin.md` |
 | Instagram posts and reels on a topic | `rsrc instagram search QUERY [--limit 24] [--since YYYY-MM-DD]` | `references/instagram.md` |
 | A public Instagram post or reel, its media, counts and top-level comments | `rsrc instagram read URL [--download DIR] [--comments 20]` | `references/instagram.md` |
 | TikTok videos on a topic | `rsrc tiktok search QUERY [--limit 12] [--since YYYY-MM-DD]` | `references/tiktok.md` |
@@ -85,7 +86,7 @@ The channel's file lists the messages that change an action below. Check it befo
 - **X.** Use the envelope's `backend` to identify which backend stopped. A stop from FxTwitter (`search`, `read`, `thread`, `replies` or `timeline`) ends all `rsrc x`. After a signed-in X backend stops, stop search and timeline on that account. For `rate_limited` with `meta.retry_at`, never retry or route around it before that time. You may rerun after it. Without `retry_at`, stop for the session. `x read` and `x replies` may verify specific URLs, and never stand in for a search. `blocked` on `x read` or `check --live-x` covers that one post only.
 - **Reddit.** `rate_limited` or `blocked` stops all Reddit access: `rsrc reddit` and any Reddit page in Ego or the rsrc Chrome window, which share the same browser and account.
 - **YouTube.** `rate_limited` or `blocked` stops all `rsrc youtube`, search and `check youtube` included. A `source_blocked` transcript status counts as `blocked`.
-- **LinkedIn.** `blocked`, `rate_limited` or `auth_failed` stops LinkedIn access, including `check linkedin` and a bare `rsrc check`, which read a public post.
+- **LinkedIn.** `blocked`, `rate_limited` or `auth_failed` stops LinkedIn access, including `check linkedin` and a bare `rsrc check`, which read a public post, and any LinkedIn page in Ego Lite.
 - **Instagram.** `blocked`, `rate_limited` or `auth_failed` stops all `rsrc instagram`, `check instagram` and Instagram pages in Ego Lite. Check `meta.attempts` even on a successful read. Search and comments act as the signed-in account. Per question, run at most 3 searches and 5 reads with comments. Use `--comments 0` for a public read without a login.
 - **TikTok.** `blocked`, `rate_limited` or `auth_failed` stops all `rsrc tiktok` and `check tiktok`, and any TikTok page in Ego Lite, which uses the same account. A `caption_refused` transcript status comes from TikTok's file server, which sees no account, and does not stop the channel.
 - **RedNote.** `blocked`, `rate_limited` or `auth_failed` stops all `rsrc rednote`, `check rednote` and any RedNote page in Ego Lite.

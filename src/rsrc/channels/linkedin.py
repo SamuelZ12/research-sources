@@ -1,4 +1,5 @@
-"""Read the structured data on one public LinkedIn post or profile page."""
+"""Read one public LinkedIn post or profile page logged out, or a full profile through the user's own login."""
+import argparse
 import json
 import re
 import time
@@ -7,9 +8,18 @@ from html.parser import HTMLParser
 from urllib.parse import quote, unquote, urljoin, urlsplit
 
 from rsrc import envelope as env, http
+from rsrc.channels import ego_page
 
 BACKEND = "linkedin-public"
 WAIT = "Wait before making another LinkedIn request."
+LOGIN_ENV = "RSRC_LINKEDIN_LOGIN"
+PACE_MS = 2000
+SECTIONS = {"experience": "details/experience/", "education": "details/education/", "posts": "recent-activity/all/"}
+REFUSALS = (401, 403, 429, 999)
+EMPTY = "Nothing to see for now"
+SIDEBARS = ("More profiles for you", "People you may know", "People also viewed", "Who your viewers also viewed",
+            "Profile language")
+PRONOUNS = re.compile(r"(?:he|she|they|ze|xe)/\w+(?:/\w+)?", re.I)
 PREVIEW_AGENT = "facebookexternalhit/1.1"
 # Measured Dec 2026: about 1 logged-out post request in 13 gets a script-built page (page key
 # d_public_post_jsbeacon) with the same post record but no post card. Its rehydration data names the
@@ -23,6 +33,17 @@ class Failure(http.HttpError):
     def __init__(self, code, message):
         super().__init__(message)
         self.code = code
+
+
+RISK = ("LinkedIn forbids automated access and can restrict the account, which is usually someone's real name and "
+        "work network.")
+
+
+def sections(value):
+    names = list(dict.fromkeys(name.strip() for name in value.split(",")))
+    if not all(name in SECTIONS for name in names):
+        raise argparse.ArgumentTypeError(f"choose from {', '.join(SECTIONS)}")
+    return names
 
 
 def target(value):
@@ -61,6 +82,13 @@ def register(subparsers):
     profile = actions.add_parser("profile")
     profile.add_argument("url")
     profile.set_defaults(run=run_profile)
+    full = actions.add_parser("full", help="headline, work history, connection level: your own LinkedIn login; off by default",
+                              description=f"Read a full profile as the LinkedIn account signed in to Ego Lite. "
+                                          f"Off until {LOGIN_ENV}=1 is set. {RISK}")
+    full.add_argument("url", metavar="URL")
+    full.add_argument("--sections", type=sections, default="experience", metavar="LIST",
+                      help="comma-separated: experience, education, posts; each is one more page load (default %(default)s)")
+    full.set_defaults(run=run_full)
 
 
 class PostPage(HTMLParser):
@@ -407,3 +435,124 @@ def run_profile(args, ctx):
     input_ = None if error and error["code"] == "usage" else {"url": args.url}  # as env.usage leaves it
     return env.envelope("linkedin", "profile", input_, BACKEND if attempts else None, items, error=error,
                         meta={"attempts": attempts, "notes": notes})
+
+
+def lines(text):
+    """Nonempty lines, once each in a row: LinkedIn repeats some for screen readers. Text it folds
+    behind "… more" is on the page in full, so that label goes too."""
+    rows = [row.strip(" \t\r\u200b") for row in text.split("\n")]
+    rows = [row for row in rows if row and row not in ("… more", "…more")]
+    return [row for i, row in enumerate(rows) if i == 0 or row != rows[i - 1]]
+
+
+def page_failure(page):
+    """The (code, message) a page stops or fails with, else None."""
+    path = page["path"]
+    if page["wall"]:
+        detail = page["notice"] or f"{path}, HTTP {page['status']}"
+        if page["login"] or re.match(r"/(login|uas|authwall|signup)(/|$)", path):
+            return "auth_failed", f"LinkedIn asked for a sign-in ({detail}). Stop LinkedIn; sign in to it in Ego Lite, then rerun."
+        if page["status"] == 429 or "too many" in detail.lower():
+            return "rate_limited", f"LinkedIn limited this account ({detail}). Stop LinkedIn for this session."
+        return "blocked", f"LinkedIn showed a check or limit page ({detail}). Stop LinkedIn for this session."
+    if path.startswith("/404"):
+        return "not_found", "LinkedIn has no profile at this address."
+    if not page["ready"]:
+        return "upstream_error", f"The LinkedIn {page['name']} page did not load (at {path}); the page may have changed."
+    return None
+
+
+def full_item(page):
+    top = lines(page["top"])
+    name = re.sub(r"^\(\d+\+?\) ", "", page["title"]).split(" | ")[0].strip()
+    if not name or not top or top[0] != name:
+        raise Failure("upstream_error", "The LinkedIn profile has no readable name card; the page may have changed.")
+    degree = next((i for i, row in enumerate(top) if re.fullmatch(r"· (1st|2nd|3rd\+?)", row)), None)
+    head = top[(degree or 0) + 1:]
+    contact = next((i for i, row in enumerate(head) if row == "Contact info"), None)
+    before = [row for row in head[:contact] if row != "·" and not PRONOUNS.fullmatch(row)] if contact is not None else []
+    joined = "\n".join(top)
+    followers = re.search(r"^([\d,]+) followers$", joined, re.M)
+    connections = re.search(r"^([\d,]+\+?)\s+connections?$", joined, re.M)
+    about = next((rows[1:] for rows in map(lines, page["cards"]) if rows[:1] == ["About"]), [])
+    slug = unquote(page["path"]).strip("/").removeprefix("in/")
+    raw = {"kind": "profile", "connection": top[degree].removeprefix("· ") if degree is not None else None,
+           "invite_pending": any(re.match(r"pending\b", label, re.I) for label in page["buttons"]),
+           "location": before[-1] if len(before) > 1 else None,
+           "connections": connections[1] if connections else None}
+    return env.item(id=slug, url=f"https://www.linkedin.com/in/{quote(slug, safe='')}", author=name,
+                    title=before[0] if before else None, text="\n".join(about) or None, raw=raw, source="linkedin",
+                    engagement={"followers": int(followers[1].replace(",", ""))} if followers else {})
+
+
+def content(rows):
+    """The rows before LinkedIn's sidebar of other members, or its footer."""
+    for i, row in enumerate(rows):
+        if row in SIDEBARS or rows[i:i + 2] == ["About", "Accessibility"]:
+            return rows[:i]
+    return rows
+
+
+def section_entries(page):
+    """One text per job or school; the whole section as one text where LinkedIn does not mark entries."""
+    rows = lines(page["text"])
+    if rows[0].lower() != page["name"]:
+        raise Failure("upstream_error", f"The LinkedIn {page['name']} section is not readable; the page may have changed.")
+    if page["entries"]:
+        return ["\n".join(lines(entry)) for entry in page["entries"]]
+    rows = content(rows[1:])
+    if not rows:
+        raise Failure("upstream_error", f"The LinkedIn {page['name']} section came back empty; the page may have changed.")
+    return [] if rows[0] == EMPTY else ["\n".join(rows)]
+
+
+def post_texts(page):
+    """The posts on an activity page. It marks each with a "Feed post" heading and gives no link or date."""
+    rows = lines(page["text"])
+    marks = [i for i, row in enumerate(rows) if re.fullmatch(r"Feed post(?: number \d+)?", row)]
+    if not marks and EMPTY not in rows:
+        raise Failure("upstream_error", "The LinkedIn activity page is not readable; the page may have changed.")
+    posts = [rows[start + 1:end] for start, end in zip(marks, [*marks[1:], len(rows)])]
+    if posts:
+        posts[-1] = content(posts[-1])
+    return ["\n".join(post) for post in posts if post]
+
+
+def run_full(args, ctx):
+    try:
+        slug = profile_target(args.url)
+    except Failure as exc:
+        return env.usage("linkedin", "full", str(exc))
+    inputs = {"url": args.url, "sections": args.sections}
+    if ctx.environ.get(LOGIN_ENV, "").strip() != "1":
+        return env.envelope("linkedin", "full", inputs, None, [], meta={"attempts": [], "notes": []}, error=env.error(
+            "config", f"Off by default. This reads LinkedIn as the user's own account. {RISK} Only if the user accepts that, "
+                      f"set {LOGIN_ENV}=1 and rerun. `rsrc linkedin profile` needs no account."))
+    request = {"slug": slug, "sections": [[name, SECTIONS[name]] for name in args.sections], "refusals": REFUSALS}
+    answer, failure, attempt = ego_page.load(ctx, request, "LinkedIn", PACE_MS)
+    items, notes = [], []
+    try:
+        for page in answer["pages"] if answer else []:
+            failure = page_failure(page)
+            if failure and (page["wall"] or page["name"] == "profile"):
+                break
+            if failure:
+                raise Failure(*failure)
+            if page["name"] == "profile":
+                items.append(full_item(page))
+                if items[0]["id"].lower() != slug.lower():
+                    notes.append(f"LinkedIn redirected {slug} to {items[0]['id']}.")
+            elif page["name"] == "posts":
+                items += [env.item(text=text, source="linkedin", raw={"kind": "post", "profile": items[0]["id"]})
+                          for text in post_texts(page)]
+                notes.append("Posts are the recent ones on the activity page, reposts included, without links or exact dates.")
+            else:
+                items[0]["raw"][page["name"]] = section_entries(page)
+        if answer and not failure and len(answer["pages"]) != 1 + len(args.sections):
+            failure = "upstream_error", "The LinkedIn read ended before every section loaded."
+    except Failure as exc:
+        failure = exc.code, str(exc)
+    if failure:
+        attempt["outcome"] = failure[0]
+    return env.envelope("linkedin", "full", inputs, ego_page.BACKEND, items, meta={"attempts": [attempt], "notes": notes},
+                        error=env.error(*failure) if failure else None)

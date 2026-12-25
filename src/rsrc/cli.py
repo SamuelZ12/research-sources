@@ -98,6 +98,7 @@ EXAMPLES = {
     ("instagram", "read"): ('"<post-url>"', '"<reel-url>" --comments 0 --download ./media'),
     ("linkedin", "read"): ('"<post-url>"', '"<post-url>" --fields author,text'),
     ("linkedin", "profile"): ('"<profile-url>"', '"<profile-url>" --brief'),
+    ("linkedin", "full"): ('"<profile-url>"', '"<profile-url>" --sections experience,education,posts'),
     ("x", "connect"): ("", "--cdp http://127.0.0.1:9222"),
     ("reddit", "connect"): ("", "--cdp http://127.0.0.1:9222"),
 }
