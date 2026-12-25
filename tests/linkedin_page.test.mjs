@@ -77,8 +77,11 @@ test("a wall that appears during the pause stops before the next page", async ()
 
 test("a checkpoint that replaces the page during a read is still seen", async () => {
   for (const at of ["details", "recent"]) {
-    const { out } = await run((path, looks) => !path.includes(at) || looks < 3 ? {} :
-      looks < 6 ? new Error("Execution context was destroyed") : { path: "/checkpoint/challenge/" });
+    const { out } = await run((path, looks) => {
+      if (!path.includes(at) || looks < 3) return {};
+      if (looks < 6) return new Error("Execution context was destroyed");
+      return { path: "/checkpoint/challenge/" };
+    });
     assert.ok(out.pages.at(-1).wall, at);
   }
 });

@@ -450,7 +450,7 @@ def page_failure(page):
     path = page["path"]
     if page["wall"]:
         detail = page["notice"] or f"{path}, HTTP {page['status']}"
-        if page["status"] == 429 or "too many" in detail.lower():
+        if page["status"] == 429 or re.search("too many requests|commercial use limit", detail, re.I):
             return "rate_limited", f"LinkedIn limited this account ({detail}). Stop LinkedIn for this session."
         if page["login"] or re.match(r"/(login|uas|authwall|signup)(/|$)", path):
             return "auth_failed", f"LinkedIn asked for a sign-in ({detail}). Stop LinkedIn; sign in to it in Ego Lite, then rerun."
@@ -508,9 +508,10 @@ def section_entries(page):
 
 def post_texts(page):
     """The posts on an activity page, which gives them no link or date. Each starts with a "Feed post" heading."""
-    if not page["posts"] and EMPTY not in lines(page["text"]):
+    posts = [body for post in page["posts"] if (body := "\n".join(lines(post)[1:]))]
+    if not posts and EMPTY not in lines(page["text"]):
         raise Failure("upstream_error", "The LinkedIn activity page is not readable; the page may have changed.")
-    return ["\n".join(lines(post)).split("\n", 1)[-1] for post in page["posts"]]
+    return posts
 
 
 def run_full(args, ctx):

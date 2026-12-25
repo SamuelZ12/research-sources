@@ -102,7 +102,7 @@ def test_an_empty_section_is_empty_and_no_posts_is_no_posts(full, pages):
 
 @pytest.mark.parametrize(("fields", "code"), [
     ({"wall": True, "path": "/checkpoint/challenge/"}, "blocked"),
-    ({"wall": True, "notice": "commercial use limit"}, "blocked"),
+    ({"wall": True, "notice": "commercial use limit", "login": True}, "rate_limited"),
     ({"wall": True, "status": 999}, "blocked"),
     ({"wall": True, "path": "/authwall"}, "auth_failed"),
     ({"wall": True, "login": True}, "auth_failed"),
@@ -141,7 +141,7 @@ def test_a_later_stop_outranks_an_unreadable_page(full, pages):
 
 
 def test_an_activity_page_without_posts_or_an_empty_notice_fails(full, pages):
-    pages["posts"].update(posts=[], text="Ana Example\n\nAll activity")
+    pages["posts"].update(posts=["Feed post"], text="Ana Example\n\nAll activity\n\nFeed post")
     assert full("posts", expected=1)[0]["error"]["code"] == "upstream_error"
 
 

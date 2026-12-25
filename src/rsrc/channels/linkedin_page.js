@@ -10,25 +10,29 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 function snapshot(markers) {
   const main = document.querySelector("main");
   const text = (main?.innerText || "").trim();
-  const posts = [...document.querySelectorAll("main [role=listitem]")]
-    .filter(e => [...e.querySelectorAll("h2")].some(h => /^Feed post\b/.test(h.innerText.trim())));
-  // Members write posts and job text, which can hold any phrase. LinkedIn's own words are the title, headings and
-  // dialogs outside those, or the whole of a page that has no profile sections.
-  const own = [document.title, ...(document.querySelector("main section")
+  const posts = [...new Set([...document.querySelectorAll("main [role=listitem] h2")]
+    .filter(e => /^Feed post( number \d+)?$/.test(e.innerText.trim())).map(e => e.closest("[role=listitem]")))];
+  const entries = [...document.querySelectorAll('main [componentkey^="entity-collection-item"]')]
+    .filter(e => !e.parentElement.closest('[componentkey^="entity-collection-item"]'));
+  // Members write posts, jobs and About texts, which can hold any phrase. On a page that has them, LinkedIn's own words
+  // are the title, headings and dialogs. A short page without any is read whole.
+  const members = posts.length || entries.length || text.length > 600 || /^Contact info$/m.test(text);
+  const own = [document.title, ...(members
     ? [...document.querySelectorAll("h1, h2, [role=alert], [role=dialog], [role=alertdialog]")]
-      .filter(e => !e.closest('[role=listitem], [componentkey^="entity-collection-item"]')).map(e => (e.innerText || "").slice(0, 300))
+      .filter(e => ![...posts, ...entries].some(member => member.contains(e))).map(e => (e.innerText || "").slice(0, 300))
     : [document.body?.innerText || ""])].join("\n");
   const cards = [...document.querySelectorAll("main section")].filter(e => e.querySelector("h1, h2"));
   const top = cards.find(e => !e.contains(cards.find(other => other !== e && e.contains(other)) || null));
-  const entries = [...document.querySelectorAll('main [componentkey^="entity-collection-item"]')]
-    .filter(e => !e.parentElement.closest('[componentkey^="entity-collection-item"]'));
   return {
     path: location.pathname,
     host: location.host,
     status: performance.getEntriesByType("navigation")[0]?.responseStatus ?? null,
     title: document.title,
     text,
-    notice: markers.find(marker => own.toLowerCase().includes(marker)) || /unusual activity|security verification|temporarily restricted|too many requests|let.s do a quick (security )?check|commercial use limit|captcha/i.exec(own)?.[0] || null,
+    // The most telling first: a limit must not be reported as a sign-in.
+    notice: /too many requests|commercial use limit/i.exec(own)?.[0] ||
+      /unusual activity|security verification|temporarily restricted|let.s do a quick (security )?check|captcha/i.exec(own)?.[0] ||
+      markers.find(marker => own.toLowerCase().includes(marker)) || null,
     login: /sign in to (view|continue|see)|join linkedin/i.test(own) ||
       [...document.querySelectorAll("input[type=password]")].some(e => e.offsetParent !== null),
     top: (top?.innerText || "").trim(),
