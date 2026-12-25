@@ -7,12 +7,17 @@ const WALL_PATH = /^\/(login|uas|authwall|checkpoint|signup)(\/|$)/;
 const out = { requests: 0, pages: [] };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-function snapshot() {
+function snapshot(markers) {
   const main = document.querySelector("main");
   const text = (main?.innerText || "").trim();
-  // Post and job text can hold any phrase, so on a full page only headings and dialogs count as LinkedIn's own words.
-  const notices = [...document.querySelectorAll("h1, h2, [role=alert], [role=dialog], [role=alertdialog]")];
-  const own = text.length > 600 ? notices.map(e => (e.innerText || "").slice(0, 300)).join("\n") : document.body?.innerText || "";
+  const posts = [...document.querySelectorAll("main [role=listitem]")]
+    .filter(e => [...e.querySelectorAll("h2")].some(h => /^Feed post\b/.test(h.innerText.trim())));
+  // Members write posts and job text, which can hold any phrase. LinkedIn's own words are the title, headings and
+  // dialogs outside those, or the whole of a page that has no profile sections.
+  const own = [document.title, ...(document.querySelector("main section")
+    ? [...document.querySelectorAll("h1, h2, [role=alert], [role=dialog], [role=alertdialog]")]
+      .filter(e => !e.closest('[role=listitem], [componentkey^="entity-collection-item"]')).map(e => (e.innerText || "").slice(0, 300))
+    : [document.body?.innerText || ""])].join("\n");
   const cards = [...document.querySelectorAll("main section")].filter(e => e.querySelector("h1, h2"));
   const top = cards.find(e => !e.contains(cards.find(other => other !== e && e.contains(other)) || null));
   const entries = [...document.querySelectorAll('main [componentkey^="entity-collection-item"]')]
@@ -23,17 +28,19 @@ function snapshot() {
     status: performance.getEntriesByType("navigation")[0]?.responseStatus ?? null,
     title: document.title,
     text,
-    notice: /unusual activity|security verification|temporarily restricted|too many requests|let.s do a quick (security )?check|commercial use limit|verify you are human/i.exec(own)?.[0] || null,
+    notice: markers.find(marker => own.toLowerCase().includes(marker)) || /unusual activity|security verification|temporarily restricted|too many requests|let.s do a quick (security )?check|commercial use limit|captcha/i.exec(own)?.[0] || null,
     login: /sign in to (view|continue|see)|join linkedin/i.test(own) ||
       [...document.querySelectorAll("input[type=password]")].some(e => e.offsetParent !== null),
     top: (top?.innerText || "").trim(),
     buttons: [...(top?.querySelectorAll("button, a") || [])].map(e => (e.getAttribute("aria-label") || e.innerText || "").trim()).filter(Boolean),
     cards: cards.map(e => e.innerText.trim()),
     entries: entries.map(e => e.innerText.trim()),
+    posts: posts.map(e => e.innerText.trim()),
   };
 }
 
 const walled = at => WALL_PATH.test(at.path) || at.login || Boolean(at.notice) || INPUT.refusals.includes(at.status);
+const missing = at => at.path.startsWith("/404") || at.status === 404;
 const plain = path => {
   try {
     return decodeURIComponent(path).toLowerCase().replace(/\/$/, "");
@@ -41,6 +48,18 @@ const plain = path => {
     return path;
   }
 };
+
+// A page being replaced, perhaps by a checkpoint, refuses the read for a moment.
+async function look(page) {
+  for (let tries = 10; ; tries--) {
+    try {
+      return await page.evaluate(snapshot, INPUT.block_markers);
+    } catch (error) {
+      if (tries === 0) throw error;
+      await sleep(500);
+    }
+  }
+}
 
 const task = await taskSpace(INPUT.space);
 try {
@@ -50,7 +69,7 @@ try {
     if (name !== "profile") {
       await sleep(INPUT.pace_ms);
       // A checkpoint that appeared late must stop the run, not be navigated away from.
-      const late = await page.evaluate(snapshot);
+      const late = await look(page);
       if (walled(late)) {
         out.pages.push({ name, ...late, wall: true, ready: false });
         break;
@@ -60,34 +79,27 @@ try {
     await page.goto("https://www.linkedin.com" + home + path, { timeout: 15000 }).catch(() => {});
     const right = at => at.host === "www.linkedin.com" && at.text.length > 0 &&
       (name === "profile" ? /^\/in\/[^/]+\/?$/.test(at.path) : plain(at.path) === plain(home + path));
-    let at = null;
-    let error;
+    let at;
     let last = null;
     let ready = false;
     for (let i = 0; i < 20 && !ready; i++) { // 10 s for the text to stop growing
       await sleep(500);
-      try {
-        at = await page.evaluate(snapshot);
-      } catch (e) { // the page is being replaced
-        error = e;
-        continue;
-      }
-      if (walled(at) || at.path.startsWith("/404")) break;
+      at = await look(page);
+      if (walled(at) || missing(at)) break;
       ready = right(at) && at.text === last && (at.text.length > 60 || i > 5);
       last = at.text;
     }
-    if (!at) throw error;
     if (name === "posts" && ready) {
       for (let i = 0; i < 3 && !walled(at); i++) {
         await page.evaluate(() => window.scrollBy(0, 2500));
         await sleep(900);
-        at = await page.evaluate(snapshot);
+        at = await look(page);
       }
       ready = right(at);
     }
     const wall = walled(at);
     out.pages.push({ name, ...at, wall, ready: ready && !wall });
-    if (wall || !ready && name === "profile") break;
+    if (wall || !ready) break;
     if (name === "profile") home = at.path.replace(/\/?$/, "/"); // an old handle redirects to the new one
   }
 } finally {

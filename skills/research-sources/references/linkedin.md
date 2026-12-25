@@ -20,7 +20,7 @@ Use `rsrc linkedin full` only when the question needs what `profile` lacks. It a
 - It fails with `config` until `RSRC_LINKEDIN_LOGIN=1` is set. Only the user turns it on: explain the risk and ask. Never set it yourself.
 - One person at a time. Never loop over a list of people. The profile and each section cost one page load, so name only the sections you need.
 - The first item has the headline in `title`, the About text in `text`, and in `raw`: `connection` (`1st`, `2nd`, `3rd`, or `null` when LinkedIn shows none, as on the user's own profile), `invite_pending`, `location`, `connections`, and `experience` and `education` as lists of text blocks. One block is one job where LinkedIn marks them, else the whole section.
-- With `posts`, each recent post follows as an item with `raw.kind: "post"`. Its text starts with the author and a relative age such as `2d`. Reposts are included. There is no link or exact date, so do not cite a post from here: find its URL and use `rsrc linkedin read`.
+- With `posts`, each recent post follows as an item with `raw.kind: "post"`. Its text starts with the author and a relative age such as `2d`. Do not attribute a repost's text to the profile owner. There is no link or exact date, so do not cite a post from here: find its URL and use `rsrc linkedin read`.
 - The user's profile viewing setting on LinkedIn decides whether the person sees who visited.
 - It expects LinkedIn in English.
 
@@ -33,4 +33,4 @@ Use `rsrc linkedin full` only when the question needs what `profile` lacks. It a
 
 ## Errors on LinkedIn
 
-- `blocked`, `rate_limited` or `auth_failed`: stop LinkedIn access for the session and report it. On `read` and `profile`, do not ask for a sign-in: they use no login, and never switch to `full` to get around the stop. On `full`, ask the user to open LinkedIn in Ego Lite and finish the sign-in or check.
+- `blocked`, `rate_limited` or `auth_failed`: stop LinkedIn access for the session and report it. On `read` and `profile`, do not ask for a sign-in: they use no login, and never switch to `full` to get around the stop. On `full`, if the message names a sign-in or security check, ask the user to finish it in Ego Lite. A rate or use limit has nothing to finish: just stop.

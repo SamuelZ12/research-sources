@@ -75,6 +75,14 @@ test("a wall that appears during the pause stops before the next page", async ()
   assert.ok(out.pages.at(-1).wall);
 });
 
+test("a checkpoint that replaces the page during a read is still seen", async () => {
+  for (const at of ["details", "recent"]) {
+    const { out } = await run((path, looks) => !path.includes(at) || looks < 3 ? {} :
+      looks < 6 ? new Error("Execution context was destroyed") : { path: "/checkpoint/challenge/" });
+    assert.ok(out.pages.at(-1).wall, at);
+  }
+});
+
 test("a wall while scrolling posts is reported", async () => {
   const { out } = await run((path, looks) => path.includes("recent") && looks > 3 ? { notice: "unusual activity" } : {});
   assert.ok(out.pages.at(-1).wall && !out.pages.at(-1).ready);
@@ -86,7 +94,8 @@ test("a missing profile stops, and a section that never opens is not ready", asy
   assert.ok(!missing.out.pages[0].ready);
   const stale = await run(path => path.includes("details") ? { path: "/in/ana/" } : {},
     { fail: url => url.includes("details") });
-  assert.deepEqual(stale.out.pages.map(page => page.ready), [true, false, true]);
+  assert.deepEqual(stale.out.pages.map(page => page.ready), [true, false]);
+  assert.equal(stale.visited.length, 2);
 });
 
 test("an old handle's sections are read under the new one", async () => {

@@ -9,13 +9,13 @@ ON = {"RSRC_LINKEDIN_LOGIN": "1"}
 TOP = ("Ana Example\n\nShe/Her\n\n· 2nd\n\nCEO at Example Labs\n\nToronto, Canada\n\n·\n\nContact info\n\nExample Labs\n\n"
        "6,493 followers\n\n·\n\n500+\n\nconnections\n\nFollow\nMessage")
 FOOTER = "\n\nMore profiles for you\n\nBo Other\n\n· 3rd\n\nConnect\n\nAbout\n\nAccessibility\n\nCareers"
-POSTS = ("Ana Example\n\nAll activity\nPosts\nFeed post\n\nAna Example\n\n• 2nd\n\n2d •\n\nPeople you may know\n\nis a line I wrote.\n… more\n"
-         "Feed post\n\nAna Example\n\nreposted this\n\n1w •\n\nSecond post." + FOOTER)
+POSTS = ["Feed post\n\nAna Example\n\n• 2nd\n\n2d •\n\nSecond to last.\n… more",
+         "Feed post\n\nAna Example\n\nreposted this\n\n1w •\n\nPeople you may know\n\nFeed post\n\nis a line I wrote."]
 
 
 def page(name, path, text, **fields):
     return {"name": name, "path": path, "host": "www.linkedin.com", "status": 200, "title": "(3) Ana Example | LinkedIn",
-            "text": text, "notice": None, "login": False, "top": "", "buttons": [], "cards": [], "entries": [],
+            "text": text, "notice": None, "login": False, "top": "", "buttons": [], "cards": [], "entries": [], "posts": [],
             "wall": False, "ready": True, **fields}
 
 
@@ -28,7 +28,7 @@ def pages():
         "experience": page("experience", base + "details/experience/", "Experience\n\nCEO\n\nExample Labs\n\nEngineer" + FOOTER,
                            entries=["CEO\n\nExample Labs · Full-time\n\nJan 2022 - Present", "Engineer\n\nOther Co\n\n2018 - 2021"]),
         "education": page("education", base + "details/education/", "Education\n\nExample University\n\nBSc\n\n2014 – 2018" + FOOTER),
-        "posts": page("posts", base + "recent-activity/all/", POSTS),
+        "posts": page("posts", base + "recent-activity/all/", "Ana Example\n\nAll activity\n\n" + "\n".join(POSTS) + FOOTER, posts=POSTS),
     }
 
 
@@ -74,8 +74,8 @@ def test_education_and_posts_leave_out_other_members(full):
     out, _ = full("education,posts")
     person, first, second = out["items"]
     assert person["raw"]["education"] == ["Example University\nBSc\n2014 – 2018"] and "experience" not in person["raw"]
-    assert first["text"] == "Ana Example\n• 2nd\n2d •\nPeople you may know\nis a line I wrote."
-    assert second["text"].endswith("Second post.") and second["raw"] == {"kind": "post", "profile": "ana-example"}
+    assert first["text"] == "Ana Example\n• 2nd\n2d •\nSecond to last."
+    assert second["text"].endswith("1w •\nPeople you may know\nFeed post\nis a line I wrote.") and second["raw"] == {"kind": "post", "profile": "ana-example"}
     assert first["url"] is None and first["published_at"] is None
 
 
@@ -94,6 +94,7 @@ def test_a_pending_invite_and_an_old_handle_are_reported(full, pages):
 
 def test_an_empty_section_is_empty_and_no_posts_is_no_posts(full, pages):
     pages["education"]["text"] = "Education\n\nNothing to see for now\n\nEducation that Ana adds will appear here." + FOOTER
+    pages["posts"]["posts"] = []
     pages["posts"]["text"] = "Ana Example\n\nAll activity\n\nNothing to see for now" + FOOTER
     out, _ = full("education,posts")
     assert out["items"][0]["raw"]["education"] == [] and len(out["items"]) == 1
@@ -106,7 +107,9 @@ def test_an_empty_section_is_empty_and_no_posts_is_no_posts(full, pages):
     ({"wall": True, "path": "/authwall"}, "auth_failed"),
     ({"wall": True, "login": True}, "auth_failed"),
     ({"wall": True, "status": 429}, "rate_limited"),
+    ({"wall": True, "status": 429, "login": True, "path": "/login"}, "rate_limited"),
     ({"path": "/404/", "ready": False}, "not_found"),
+    ({"status": 404, "ready": False}, "not_found"),
     ({"path": "/feed/", "ready": False}, "upstream_error"),
     ({"top": "Something else"}, "upstream_error"),
 ])
@@ -120,6 +123,8 @@ def test_a_bad_profile_page_is_an_error_without_items(full, pages, fields, code)
 @pytest.mark.parametrize(("fields", "code"), [
     ({"wall": True, "path": "/checkpoint/challenge/"}, "blocked"),
     ({"ready": False}, "upstream_error"),
+    ({"path": "/404/", "ready": False}, "upstream_error"),
+    ({"text": "… more"}, "upstream_error"),
     ({"text": "Education" + FOOTER}, "upstream_error"),
     ({"text": "Ausbildung\n\nExample University"}, "upstream_error"),
 ])
@@ -127,6 +132,17 @@ def test_a_bad_section_keeps_the_profile_and_fails(full, pages, fields, code):
     pages["education"].update(fields)
     out, _ = full("education", expected=1)
     assert out["error"]["code"] == code and len(out["items"]) == 1 and "education" not in out["items"][0]["raw"]
+
+
+def test_a_later_stop_outranks_an_unreadable_page(full, pages):
+    pages["profile"]["top"] = "Something else"
+    pages["experience"].update(wall=True, ready=False, status=429)
+    assert full(expected=1)[0]["error"]["code"] == "rate_limited"
+
+
+def test_an_activity_page_without_posts_or_an_empty_notice_fails(full, pages):
+    pages["posts"].update(posts=[], text="Ana Example\n\nAll activity")
+    assert full("posts", expected=1)[0]["error"]["code"] == "upstream_error"
 
 
 def test_a_read_that_ends_early_fails(full):

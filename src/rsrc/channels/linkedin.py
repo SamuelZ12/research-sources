@@ -450,12 +450,12 @@ def page_failure(page):
     path = page["path"]
     if page["wall"]:
         detail = page["notice"] or f"{path}, HTTP {page['status']}"
-        if page["login"] or re.match(r"/(login|uas|authwall|signup)(/|$)", path):
-            return "auth_failed", f"LinkedIn asked for a sign-in ({detail}). Stop LinkedIn; sign in to it in Ego Lite, then rerun."
         if page["status"] == 429 or "too many" in detail.lower():
             return "rate_limited", f"LinkedIn limited this account ({detail}). Stop LinkedIn for this session."
+        if page["login"] or re.match(r"/(login|uas|authwall|signup)(/|$)", path):
+            return "auth_failed", f"LinkedIn asked for a sign-in ({detail}). Stop LinkedIn; sign in to it in Ego Lite, then rerun."
         return "blocked", f"LinkedIn showed a check or limit page ({detail}). Stop LinkedIn for this session."
-    if path.startswith("/404"):
+    if page["name"] == "profile" and (path.startswith("/404") or page["status"] == 404):
         return "not_found", "LinkedIn has no profile at this address."
     if not page["ready"]:
         return "upstream_error", f"The LinkedIn {page['name']} page did not load (at {path}); the page may have changed."
@@ -496,7 +496,7 @@ def content(rows):
 def section_entries(page):
     """One text per job or school; the whole section as one text where LinkedIn does not mark entries."""
     rows = lines(page["text"])
-    if rows[0].lower() != page["name"]:
+    if rows[:1] != [page["name"].capitalize()]:
         raise Failure("upstream_error", f"The LinkedIn {page['name']} section is not readable; the page may have changed.")
     if page["entries"]:
         return ["\n".join(lines(entry)) for entry in page["entries"]]
@@ -507,15 +507,10 @@ def section_entries(page):
 
 
 def post_texts(page):
-    """The posts on an activity page. It marks each with a "Feed post" heading and gives no link or date."""
-    rows = lines(page["text"])
-    marks = [i for i, row in enumerate(rows) if re.fullmatch(r"Feed post(?: number \d+)?", row)]
-    if not marks and EMPTY not in rows:
+    """The posts on an activity page, which gives them no link or date. Each starts with a "Feed post" heading."""
+    if not page["posts"] and EMPTY not in lines(page["text"]):
         raise Failure("upstream_error", "The LinkedIn activity page is not readable; the page may have changed.")
-    posts = [rows[start + 1:end] for start, end in zip(marks, [*marks[1:], len(rows)])]
-    if posts:
-        posts[-1] = content(posts[-1])
-    return ["\n".join(post) for post in posts if post]
+    return ["\n".join(lines(post)).split("\n", 1)[-1] for post in page["posts"]]
 
 
 def run_full(args, ctx):
@@ -533,11 +528,8 @@ def run_full(args, ctx):
     items, notes = [], []
     try:
         for page in answer["pages"] if answer else []:
-            failure = page_failure(page)
-            if failure and (page["wall"] or page["name"] == "profile"):
-                break
-            if failure:
-                raise Failure(*failure)
+            if problem := page_failure(page):
+                raise Failure(*problem)
             if page["name"] == "profile":
                 items.append(full_item(page))
                 if items[0]["id"].lower() != slug.lower():
@@ -551,7 +543,9 @@ def run_full(args, ctx):
         if answer and not failure and len(answer["pages"]) != 1 + len(args.sections):
             failure = "upstream_error", "The LinkedIn read ended before every section loaded."
     except Failure as exc:
-        failure = exc.code, str(exc)
+        # A page that could not be read must not hide that LinkedIn stopped the account on a later one.
+        stop = next((page_failure(page) for page in answer["pages"] if page["wall"]), None)
+        failure = stop or (exc.code, str(exc))
     if failure:
         attempt["outcome"] = failure[0]
     return env.envelope("linkedin", "full", inputs, ego_page.BACKEND, items, meta={"attempts": [attempt], "notes": notes},
