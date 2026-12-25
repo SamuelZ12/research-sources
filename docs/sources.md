@@ -11,7 +11,7 @@ This page has the full command syntax, what each source needs, and what each sou
 | Hacker News | `rsrc hn search QUERY`, `rsrc hn read URL_OR_ID [--comments N]` (up to 1000 comments) |
 | YouTube | `rsrc youtube search QUERY`, `rsrc youtube read URL_OR_ID` (details and transcript) |
 | App Store | `rsrc appstore search NAME [--country CC]`, `rsrc appstore read ID_OR_URL_OR_NAME [--country CC] [--sort helpful] [--limit N] [--max-requests N]` |
-| LinkedIn | `rsrc linkedin read URL` (public post and comments) |
+| LinkedIn | `rsrc linkedin read URL` (public post and comments), `rsrc linkedin profile URL` (public summary), `rsrc linkedin full URL [--sections experience,education,posts]` (your login, off by default) |
 | Instagram | `rsrc instagram search QUERY [--limit 24] [--since YYYY-MM-DD]`, `rsrc instagram read URL [--download DIR] [--comments 20]` |
 | TikTok | `rsrc tiktok search QUERY [--limit N] [--since YYYY-MM-DD]`, `rsrc tiktok read URL_OR_ID [--comments N] [--words N]` (details, transcript and top-level comments) |
 | RedNote (Xiaohongshu) | `rsrc rednote search QUERY [--sort general\|latest\|likes\|comments\|saves] [--limit N] [--since YYYY-MM-DD]`, `rsrc rednote read URL [--comments N]` |
@@ -25,7 +25,7 @@ This page has the full command syntax, what each source needs, and what each sou
 | `hn` | Nothing |
 | `youtube` | `yt-dlp`, installed with its `yt-dlp-ejs` scripts (Homebrew's `yt-dlp` has them). `youtube read` and `check youtube` also need `deno` 2.3.0 or newer |
 | `appstore` | Nothing. Apple's public storefront review feed can lag by a day or two |
-| `linkedin` | Nothing |
+| `linkedin` | Nothing. `linkedin full` needs Ego Lite, signed in to LinkedIn, and `RSRC_LINKEDIN_LOGIN=1` |
 | `instagram` | [Ego Lite](https://lite.ego.app/) running with `ego-browser` on PATH, signed in to Instagram for search, counts and comments. `--download` also needs `curl` |
 | `tiktok` | [Ego Lite](https://lite.ego.app/) running with `ego-browser` on PATH, signed in to TikTok |
 | `rednote` | [Ego Lite](https://lite.ego.app/) running with `ego-browser` on PATH, signed in at rednote.com |
@@ -100,3 +100,7 @@ Use `--download DIR` to save the expiring links in `raw.media` as local files. R
 `rsrc linkedin read URL` reads a public LinkedIn post in one HTTPS request. It accepts post permalinks and feed update URLs, requires no setup, sends no cookies and never opens a browser or follows a redirect. It requests the post by the ID in the address, so a permalink with an inexact title part still resolves. LinkedIn's terms restrict automated access.
 
 The first item contains the post text, author, publication timestamp and available engagement counts. Comments from the public page follow it. When LinkedIn reports more comments than it supplies, `meta.notes` gives both counts. Videos can include a transcript and duration in `raw`. A refusal ends the read. `rsrc check linkedin` reads one public post.
+
+`rsrc linkedin full URL` reads a profile as the LinkedIn account signed in to Ego Lite. It returns what the public page hides: the headline, the full About text, each job with its dates, and whether you are connected. `--sections` picks from `experience` (the default), `education` and `posts`. The profile is one page load and each section one more, two seconds apart. It only opens pages and scrolls: it cannot connect, follow or message.
+
+It is off by default. LinkedIn forbids automated access and can restrict your account, which is usually your real name and work network. To accept that risk, set `RSRC_LINKEDIN_LOGIN=1` in the environment your agent runs in. A sign-in page, check or limit page ends the read. See the [LinkedIn limits and errors](../skills/research-sources/references/linkedin.md).
