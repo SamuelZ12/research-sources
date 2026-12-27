@@ -10,5 +10,10 @@ reviews:
   suggested_labels: false
   suggested_reviewers: false
   in_progress_fortune: false
+  pre_merge_checks: # no nagging about titles or the template checklist
+    title:
+      mode: "off"
+    description:
+      mode: "off"
 chat:
   art: false
