@@ -86,8 +86,27 @@ class Searcher(search.Searcher):
         self.lock = None
         self.state_path = Path.home() / ".cache/rsrc/x-account.json"
         self.paused_until = None
+        self.wait_until = 0  # with --wait, the latest time this command may sleep to
 
     def __enter__(self):
+        if self.client.max_requests < 2:
+            raise CookieError(f"{self.backend} needs --max-requests 2 or higher for navigation and search")
+        while True:
+            self.acquire()
+            saved = account.deadline(self.state_path, self.backend, self.command) or 0
+            until = max(saved, self.paused_until or 0)  # the save may have failed, so honor our own too
+            if until <= account.time():
+                self.paused_until = None
+                return self
+            self.lock.close()
+            self.paused_until = until
+            if until + 1 > self.wait_until:
+                retry_at, message = account.retry(until, f"X {self.command} paused. No request was sent.")
+                raise BrowserError("rate_limited", message + account.WAIT_HINT, retry_at)
+            self.notes.append(f"Waited for X's {self.command} budget to reset at {account.retry_at(until)}.")
+            self.client._sleep(until - account.time() + 1)
+
+    def acquire(self):
         lock_path = self.state_path.with_name("x-browser.lock")
         try:
             lock_path.parent.mkdir(parents=True, exist_ok=True)
@@ -95,7 +114,7 @@ class Searcher(search.Searcher):
         except OSError:
             raise CookieError("Cannot open the X browser lock. Check write access to ~/.cache/rsrc.") from None
         try:
-            deadline = self.client._clock() + 60
+            deadline = self.client._clock() + (self.wait_until - account.time() if self.wait_until else 60)
             while True:
                 try:
                     _lock(self.lock)
@@ -105,20 +124,32 @@ class Searcher(search.Searcher):
                     if left <= 0:
                         raise CookieError("another X browser command is still running; wait for it to finish") from None
                     self.client._sleep(min(1, left))
-            if until := account.deadline(self.state_path, self.backend, self.command):
-                retry_at, message = account.retry(until, f"X {self.command} paused. No request was sent.")
-                raise BrowserError("rate_limited", message, retry_at)
         except BaseException:
             self.lock.close()
             raise
-        return self
+
+    def rest(self):
+        """Close the tab and free the lock until X's budget resets, then go on in a new tab."""
+        if self.paused_until + 1 > self.wait_until:
+            raise ReserveReached()
+        if self.client.requests_made + 2 > self.client.max_requests:  # a new tab and one page
+            raise CapReached()
+        try:
+            self.cleanup(None, None, None)
+            self.first, self.cleanup_needed = True, False
+            self.space = "rsrc X search " + uuid.uuid4().hex
+            self.lock.close()
+            self.__enter__()
+        except (HttpError, CookieError, OSError) as e:  # the tab would not close, or others kept X busy for the hour
+            self.notes.append(f"Stopped waiting for X's {self.command} budget: {e}")
+            raise ReserveReached() from None
 
     def __exit__(self, typ, value, tb):
         try:
             self.cleanup(typ, value, tb)
         except (HttpError, CookieError, OSError):
             limited = isinstance(value, BrowserError) and value.retry_at
-            reserved = self.paused_until and (value is None or isinstance(value, ReserveReached))
+            reserved = self.paused_until and (value is None or isinstance(value, (ReserveReached, CapReached)))
             if not (limited or reserved):
                 raise
             self.notes.append("Could not finish X browser cleanup after the rate limit.")
@@ -148,11 +179,9 @@ class Searcher(search.Searcher):
 
     def _fetch(self, query, product, cursor, query_id, count):
         if self.paused_until:
-            raise ReserveReached()
+            self.rest()
         cost = 2 if self.first else 1
         if self.client.requests_made + cost > self.client.max_requests:
-            if self.first:
-                raise CookieError(f"{self.backend} needs --max-requests 2 or higher for navigation and search")
             raise CapReached()
         variables = dict(rawQuery=query, product=product, querySource="typed_query", count=count)
         if cursor:
@@ -212,7 +241,8 @@ class ChromeSearcher(Searcher):
 
     def cleanup(self, *args):
         if self.tab:
-            self.tab.__exit__(*args)
+            tab, self.tab = self.tab, None
+            tab.__exit__(*args)
 
     def evaluate(self, script, config):
         if self.tab is None:
@@ -231,10 +261,11 @@ class ChromeSearcher(Searcher):
         return self.tab.evaluate("(" + page_program(script) + ")(" + json.dumps(config) + ")")
 
 
-def session_for(backend, client, environ, notes):
-    if backend == "x-chrome":
-        return ChromeSearcher(client, environ, notes)
-    return Searcher(client, environ, notes)
+def session_for(backend, client, environ, notes, wait=False):
+    session = (ChromeSearcher if backend == "x-chrome" else Searcher)(client, environ, notes)
+    if wait:
+        session.wait_until = account.time() + account.MAX_PAUSE
+    return session
 
 
 def timeline(session, handle, limit):
@@ -248,14 +279,26 @@ def timeline(session, handle, limit):
         config = dict(reserve=account.RESERVE, handle=handle, limit=limit, maxRequests=client.max_requests,
                       space=session.space, application=search.BEARER,
                       ops=json.loads(SCRIPT.with_name("timeline_ops.json").read_text(encoding="utf-8")))
-        client.requests_made = client.max_requests
-        try:
-            data = session.evaluate(SCRIPT.with_name("timeline.js"), config)
-        except CookieError:
-            client.requests_made = 0
-            raise
-        client.requests_made = data["requests"]
-        session.check_rate(data)
+        while True:
+            spent, client.requests_made = client.requests_made, client.max_requests
+            try:
+                data = session.evaluate(SCRIPT.with_name("timeline.js"), config)
+            except CookieError:
+                client.requests_made = spent
+                raise
+            client.requests_made = spent + data["requests"]
+            session.check_rate(data)
+            if data.get("truncated") != "rate_limited":
+                break
+            try:
+                session.rest()
+            except CapReached:
+                data["capped"] = True
+                break
+            except ReserveReached:
+                break
+            config |= dict(space=session.space, maxRequests=client.max_requests - client.requests_made,
+                           resume={key: data.get(key) for key in ("account", "tweets", "cursor")})
         if data.get("handedOff"):
             session.cleanup_needed = False
             raise BrowserError("blocked", "Complete the X verification in the Ego Lite page handed to you.")

@@ -65,7 +65,7 @@ Keep signed-in volume low. Per question, use one windowed Latest search and at m
    ```
    rsrc x search '"Claude Code" Codex -filter:replies lang:en' --since 2026-10-06 --per-window 20
    ```
-   `--since` splits the range into 7-day windows (`--window-days`), newest first, ending today unless `--until` is given. When Latest is thin or noisy, run one `--top` pass with the same query and the same `--since` and `--until`. It is a separate command with its own `--max-requests` budget, and it returns higher-engagement posts.
+   `--since` splits the range into 7-day windows (`--window-days`), newest first, ending today unless `--until` is given. With many windows on signed-in X, add `--wait` and a command timeout over an hour, and do other work meanwhile: if the account's budget runs low, the search waits for the reset and finishes. When Latest is thin or noisy, run one `--top` pass with the same query and the same `--since` and `--until`. It is a separate command with its own `--max-requests` budget, and it returns higher-engagement posts.
 2. **Sort the signal.** A post is an opinion only when it states a view or an experience. Announcements, release bots, link roundups, giveaways and bare "which is better?" questions are context.
 3. **Expand the conversations that matter.** `x replies` returns direct replies and their reply chains in FxTwitter's order, ranked by likes (`--rank recency` for newest). Each reply counts toward `--limit`. A direct reply has the requested post ID in `raw.reply_to_id`. A reply to a reply has its parent's ID there. FxTwitter can stop sending replies well short of the post's reply count, most often with `--rank recency`; `meta.notes` then gives both numbers. Treat the replies as a sample, not the whole conversation, and try `--rank likes` for more.
 4. **Quote from tool output only.**
@@ -88,7 +88,7 @@ Give dates only through `--since` and `--until` (YYYY-MM-DD, UTC). `--until` is 
 
 ## Errors on X
 
-- `rate_limited` on signed-in X: with `meta.retry_at`, never retry or route around that command (search or timeline) before that time. You may rerun after it, and the other command may still run. Without `retry_at`, stop both for the session.
+- `rate_limited` on signed-in X: with `meta.retry_at`, never retry or route around that command (search or timeline) before that time. You may rerun after it, and the other command may still run. Only when the message offers `--wait`, or the items were cut short by the reserve, may you rerun now with `--wait` and a command timeout over an hour: it waits for the reset, then finishes. Without `retry_at`, stop both for the session.
 - `auth_failed`: for `x-graphql`, ask the user to refresh the cookie pair. For `x-browser`, ask the user to check the signed-in X session in Ego Lite. For `x-chrome`, ask the user to check it in the connected Chrome profile.
 - `upstream_error` or `network_error` on `x search`: after the one rerun, try the other backend with `--backend` only if it is absent from `meta.attempts`. If every SearchTimeline query ID was rejected, stop using that backend and pass the user the printed fix.
 - `config` that says another browser X command is running: wait for it to finish and rerun.

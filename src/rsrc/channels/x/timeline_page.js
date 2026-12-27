@@ -1,4 +1,4 @@
-async ({handle,limit,maxRequests,reserve,application,ops}) => {
+async ({handle,limit,maxRequests,reserve,application,ops,resume}) => {
   /* PROJECT_TWEET */
   /* RATE */
   let rate;
@@ -38,7 +38,7 @@ async ({handle,limit,maxRequests,reserve,application,ops}) => {
       rate = current;
     return doc.data.user.result;
   }
-  try {
+  async function lookup() {
     const u = await read("UserByScreenName",{screen_name:handle,withSafetyModeUserFields:true});
     if (u.__typename === "UserUnavailable" && u.reason === "Suspended") throw Error("suspended");
     const screen_name = u.core?.screen_name || u.legacy?.screen_name;
@@ -56,13 +56,18 @@ async ({handle,limit,maxRequests,reserve,application,ops}) => {
       account.legacy.entities[key] = {urls: links.map(({url, expanded_url, display_url}) =>
         ({url, expanded_url, display_url}))};
     }
-    const tweets = new Map();
-    let cursor;
+    return account;
+  }
+  try {
+    const account = resume?.account || await lookup();
+    const screen_name = account.core.screen_name;
+    const tweets = new Map((resume?.tweets || []).map(entry => [entry.tweet.rest_id, entry]));
+    let cursor = resume?.cursor;
     while (true) {
-      if (rate.remaining !== null && rate.remaining <= reserve)
-        return {account, rate, tweets: [...tweets.values()], requests, truncated: "rate_limited"};
+      if (rate && rate.remaining !== null && rate.remaining <= reserve)
+        return {account, rate, tweets: [...tweets.values()], cursor, requests, truncated: "rate_limited"};
       if (requests >= maxRequests) break;
-      const vars = {userId:u.rest_id,count:Math.min(100,limit-tweets.size),includePromotedContent:false,
+      const vars = {userId:account.rest_id,count:Math.min(100,limit-tweets.size),includePromotedContent:false,
         withQuickPromoteEligibilityTweetFields:true,withVoice:true};
       if (cursor) vars.cursor = cursor;
       const result = await read("UserTweets",vars);
@@ -98,7 +103,7 @@ async ({handle,limit,maxRequests,reserve,application,ops}) => {
       }
       // X ends a timeline with a page of cursors only, its bottom cursor repeating the last one (seen 2026-12-09).
       const end = !next || (next === cursor && !listed);
-      if (!recognized || (!tweets.size && end && legacy.statuses_count !== 0)) throw Error("upstream_error");
+      if (!recognized || (!tweets.size && end && account.legacy.statuses_count !== 0)) throw Error("upstream_error");
       if (tweets.size >= limit || end) return {account, rate, tweets:[...tweets.values()],requests};
       if (next === cursor) throw Error("upstream_error");
       cursor = next;

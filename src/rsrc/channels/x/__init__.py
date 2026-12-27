@@ -62,6 +62,10 @@ def iso_date(value):
         raise argparse.ArgumentTypeError(f"not a YYYY-MM-DD date: {value}") from None
 
 
+WAIT_HELP = ("when the signed-in browser account's budget is used up, wait for X to reset it and finish, instead of "
+             "stopping; can take up to an hour, so allow the command that long")
+
+
 def add_commands(commands) -> dict[str, argparse.ArgumentParser]:
     """Add the actions to a subparsers object; return {action name: its parser}."""
     parsers = {}
@@ -83,6 +87,7 @@ def add_commands(commands) -> dict[str, argparse.ArgumentParser]:
     p.add_argument("--top", action="store_true", help="X's Top ranking instead of Latest")
     p.add_argument("--max-requests", type=positive_int, default=25,
                    help="hard cap on HTTP requests for this command (default 25)")
+    p.add_argument("--wait", action="store_true", help=WAIT_HELP)
 
     parsers["read"] = p = commands.add_parser("read", help="read posts and articles (no login)")
     p.add_argument("posts", nargs="+", metavar="URL_OR_ID",
@@ -105,6 +110,7 @@ def add_commands(commands) -> dict[str, argparse.ArgumentParser]:
     p.add_argument("account", metavar="HANDLE_OR_URL", help="handle, @handle or x.com/twitter.com account URL")
     p.add_argument("--limit", type=positive_int, default=20,
                    help=f"max posts, 1-{fx.TIMELINE_MAX} (default 20); about 20 per request")
+    p.add_argument("--wait", action="store_true", help=WAIT_HELP)
     return parsers
 
 
@@ -185,6 +191,8 @@ def browser_remedy(args):
             command.extend(["--" + flag.replace("_", "-"), str(value)])
     if args.top:
         command.append("--top")
+    if args.wait:
+        command.append("--wait")
     if args.max_requests < 2:
         return hint + "To use your signed-in Ego Lite account and allow two requests, run: " + shlex.join([*command, "--", args.query])
     return hint + "To use the X account signed in to Ego Lite, run: " + shlex.join([*command, "--", args.query])
@@ -204,8 +212,8 @@ def _search(args, backend, ctx, max_requests) -> dict:
         code = error_code(e)
         if isinstance(e, browser.BrowserError) and e.retry_at:
             run["meta"]["retry_at"] = e.retry_at
-        # Usage and cookie errors happen before any request: no backend call to report.
-        attempts = [] if code in ("usage", "config") else [_attempt(backend, code, client, started)]
+        # Usage and cookie errors mostly happen before any request: no backend call to report.
+        attempts = [] if code in ("usage", "config") and not client.requests_made else [_attempt(backend, code, client, started)]
         return {**run, "outcome": code, "attempts": attempts, "error": env.error(code, str(e))}
     outcome = "ok" if items else "no_results"
     if capped:
@@ -243,7 +251,7 @@ def search_posts(args, backend, client, environ, sink, notes) -> tuple[dict, boo
         cookies = load_cookies(environ)
         backend_session = nullcontext(search.Searcher(client, cookies, search.query_id_cache(environ)))
     elif backend in ("x-chrome", "x-browser"):
-        backend_session = browser.session_for(backend, client, environ, notes)
+        backend_session = browser.session_for(backend, client, environ, notes, args.wait)
     else:
         backend_session = nullcontext(fx.Searcher(client))
     stats, capped = {}, False
@@ -383,7 +391,7 @@ def run_timeline(args, ctx) -> dict:
     attempts, notes = [], []
     remaining = args.max_requests
     for backend in order:
-        result = _timeline_attempt(backend, handle, args.limit, remaining, ctx, input)
+        result = _timeline_attempt(backend, handle, args.limit, remaining, ctx, input, args.wait)
         attempt = result["meta"]["attempts"][0]
         attempts.append(attempt)
         remaining -= attempt["requests"]
@@ -391,19 +399,19 @@ def run_timeline(args, ctx) -> dict:
             break
         if (backend != "x-chrome" and not args.backend and result["error"]["code"] == "config"
                 and len(order) == 1 and not attempt["requests"]):
-            notes.append(str(result["error"]["message"]))
+            notes += [*result["meta"]["notes"], str(result["error"]["message"])]
             result = _timeline_attempt(FX_BACKEND, handle, args.limit, remaining, ctx, input)
             attempts.extend(result["meta"]["attempts"])
             break
         if result["error"]["code"] not in FALLBACK_ON or backend == order[-1]:
             break
-        notes.append(f"{backend}: {result['error']['message']}")
+        notes += [*result["meta"]["notes"], f"{backend}: {result['error']['message']}"]
     result["meta"]["attempts"] = attempts
     result["meta"]["notes"] = notes + result["meta"]["notes"]
     return result
 
 
-def _timeline_attempt(backend, handle, limit, remaining, ctx, input):
+def _timeline_attempt(backend, handle, limit, remaining, ctx, input, wait=False):
     client = Client(transport=ctx.transport, sleep=ctx.sleep, max_requests=remaining,
                     min_interval=1 if backend == FX_BACKEND else 0)
     notes = []
@@ -419,7 +427,7 @@ def _timeline_attempt(backend, handle, limit, remaining, ctx, input):
                     account = account_item(author)
         else:
             if backend in ("x-chrome", "x-browser"):
-                session = browser.session_for(backend, client, ctx.environ, notes)
+                session = browser.session_for(backend, client, ctx.environ, notes, wait)
                 author, records, meta["truncated"] = browser.timeline(session, handle, limit)
                 capped = meta["truncated"] == "request_cap"
                 if meta["truncated"] == "rate_limited":

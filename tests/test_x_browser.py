@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from rsrc import ego
+from rsrc import cli, ego
 from rsrc.channels.x import account, browser, search
 from rsrc.http import Client
 
@@ -46,10 +46,9 @@ def test_browser_errors_stop_the_search(monkeypatch, code, dispatched):
 
 
 def test_one_request_cannot_open_browser():
-    with browser.Searcher(Client(min_interval=1, max_requests=1), {}) as session:
-        with pytest.raises(browser.CookieError, match="--max-requests 2"):
-            session.page("q", "Top", None, 20)
-        assert session.client.requests_made == 0
+    with pytest.raises(browser.CookieError, match="--max-requests 2 or higher"):
+        with browser.Searcher(Client(min_interval=1, max_requests=1), {}):
+            pass
 
 
 @pytest.mark.parametrize("release", [True, False])
@@ -241,6 +240,128 @@ def test_rate_limit_never_shortens_the_other_commands_pause(run_x, monkeypatch):
     assert run_x(["timeline", "sama", "--backend", "x-browser"], None)[1]["meta"]["retry_at"] == account.retry_at(now + 300)
     _, doc, _ = run_x(["search", "q", "--backend", "x-browser"], None)
     assert doc["meta"]["retry_at"] == account.retry_at(now + 900)
+
+
+@pytest.fixture
+def slept(monkeypatch):
+    """Fake time that moves only when a command sleeps. The lock must be free for others meanwhile."""
+    now, naps = [1893456000], []
+
+    def sleep(seconds):
+        if seconds > 5:
+            with (Path.home() / ".cache/rsrc/x-browser.lock").open("a") as lock:
+                browser._lock(lock)
+            naps.append(seconds)
+        now[0] += seconds
+    monkeypatch.setattr(account, "time", lambda: now[0])
+    return now, naps, sleep
+
+
+def run_waiting(capsys, sleep, *argv):
+    code = cli.main(["x", *argv, "--backend", "x-browser"], cli.Context(environ={}, transport=None, sleep=sleep))
+    return code, json.loads(capsys.readouterr().out)
+
+
+def test_wait_finishes_a_search_the_budget_cut_short(capsys, monkeypatch, slept):
+    now, naps, sleep = slept
+    windows = []
+
+    def execute(script):
+        if not script.startswith("const INPUT"):
+            return []
+        windows.append(script)
+        low = len(windows) == 2
+        return ["RSRC_X " + json.dumps({"tweets": [], "cursor": None,
+                                        "rate": {"remaining": 5 if low else 40, "reset": now[0] + 600}})]
+    monkeypatch.setattr(browser, "execute", execute)
+    search_args = ["search", "q", "--since", "2026-01-01", "--until", "2026-01-29"]
+    code, doc = run_waiting(capsys, sleep, *search_args)
+    assert len(windows) == 2 and doc["meta"]["truncated"] == "rate_limited" and not naps
+    windows.clear()
+    (Path.home() / ".cache/rsrc/x-account.json").unlink()
+    code, doc = run_waiting(capsys, sleep, *search_args, "--wait")
+    assert len(windows) == 4 and not doc["meta"].get("truncated") and "retry_at" not in doc["meta"]
+    assert len(naps) == 1 and 600 <= naps[0] <= 602
+
+
+@pytest.mark.parametrize("action", ["search", "timeline"])
+def test_wait_starts_a_paused_command_after_the_reset(capsys, monkeypatch, slept, action):
+    now, naps, sleep = slept
+    path = Path.home() / ".cache/rsrc/x-account.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    account.save(path, "x-browser", account.COMMANDS, now[0] + 300)
+    scripts = session_result(monkeypatch, {"requests": 3, "tweets": [], "cursor": None,
+                                           "account": {"rest_id": "1", "core": {"screen_name": "sama"}}})
+    code, doc = run_waiting(capsys, sleep, action, "sama", "--wait")
+    assert doc["ok"] and scripts and len(naps) == 1
+    assert any("Waited for X" in note for note in doc["meta"]["notes"])
+
+
+def test_wait_ends_after_an_hour_and_keeps_its_posts(capsys, monkeypatch, slept):
+    now, naps, sleep = slept
+
+    def execute(script):  # every page finds the budget spent again
+        return ["RSRC_X " + json.dumps({"tweets": [], "cursor": None, "rate": {"remaining": 5, "reset": now[0] + 900}})]
+    monkeypatch.setattr(browser, "execute", execute)
+    code, doc = run_waiting(capsys, sleep, "search", "q", "--since", "2026-01-01", "--until", "2026-12-01", "--wait")
+    assert doc["meta"]["truncated"] == "rate_limited" and doc["meta"]["retry_at"]
+    assert sum(naps) <= 3600
+
+
+def test_wait_honors_a_pause_it_could_not_save(capsys, monkeypatch, slept):
+    now, naps, sleep = slept
+    monkeypatch.setattr(account, "save", lambda *args: (_ for _ in ()).throw(OSError()))
+    pages = iter([5, 40, 40, 40])
+
+    def execute(script):
+        if not script.startswith("const INPUT"):
+            return []
+        return ["RSRC_X " + json.dumps({"tweets": [], "cursor": None,
+                                        "rate": {"remaining": next(pages), "reset": now[0] + 600}})]
+    monkeypatch.setattr(browser, "execute", execute)
+    code, doc = run_waiting(capsys, sleep, "search", "q", "--since", "2026-01-01", "--until", "2026-01-15", "--wait")
+    assert doc["ok"] and len(naps) == 1 and naps[0] >= 600
+
+
+@pytest.mark.parametrize("cap, reason", [("3", "request_cap"), ("9", "rate_limited")])
+def test_wait_stops_with_partial_results_when_it_cannot_go_on(capsys, monkeypatch, slept, cap, reason):
+    now, naps, sleep = slept
+
+    def execute(script):
+        if not script.startswith("const INPUT"):
+            raise browser.BrowserError("blocked", "the tab will not close")
+        return ["RSRC_X " + json.dumps({"tweets": [], "cursor": None, "rate": {"remaining": 5, "reset": now[0] + 600}})]
+    monkeypatch.setattr(browser, "execute", execute)
+    code, doc = run_waiting(capsys, sleep, "search", "q", "--since", "2026-01-01", "--until", "2026-01-15",
+                            "--wait", "--max-requests", cap)
+    assert doc["meta"]["truncated"] == reason and doc["error"] is None and not naps
+
+
+def test_wait_resumes_a_timeline_the_budget_cut_short(capsys, monkeypatch, slept):
+    now, naps, sleep = slept
+    who = {"rest_id": "1", "core": {"screen_name": "sama"}, "legacy": {}}
+    configs = []
+
+    def execute(script):
+        if not script.startswith("const INPUT"):
+            return []
+        configs.append(json.loads(script.split("const INPUT = ", 1)[1].split(";\n", 1)[0]))
+        first = {"account": who, "tweets": [], "cursor": "next", "requests": 2, "truncated": "rate_limited",
+                 "rate": {"remaining": 5, "reset": now[0] + 600}}
+        rest = {"account": who, "tweets": [], "requests": 2, "rate": {"remaining": 40, "reset": now[0] + 600}}
+        return ["RSRC_X " + json.dumps(rest if len(configs) == 2 else first)]
+    monkeypatch.setattr(browser, "execute", execute)
+    code, doc = run_waiting(capsys, sleep, "timeline", "sama", "--wait")
+    assert doc["ok"] and not doc["meta"].get("truncated") and len(naps) == 1
+    assert configs[1]["resume"] == {"account": who, "tweets": [], "cursor": "next"}
+    assert configs[1]["maxRequests"] == 3 and doc["meta"]["attempts"][0]["requests"] == 4
+
+
+def test_wait_does_not_retry_a_refusal_from_x(capsys, monkeypatch, slept):
+    now, naps, sleep = slept
+    session_result(monkeypatch, {"error": "rate_limited", "rate": {"remaining": 0, "reset": now[0] + 600}})
+    code, doc = run_waiting(capsys, sleep, "search", "q", "--wait")
+    assert code == 1 and doc["error"]["code"] == "rate_limited" and not naps
 
 
 @pytest.mark.parametrize("contents", [b"{", b"[]", b'\xff', b'{"x-browser":{"paused_until":"later"}}'])
