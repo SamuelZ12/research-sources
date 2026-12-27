@@ -399,13 +399,13 @@ def run_timeline(args, ctx) -> dict:
             break
         if (backend != "x-chrome" and not args.backend and result["error"]["code"] == "config"
                 and len(order) == 1 and not attempt["requests"]):
-            notes.append(str(result["error"]["message"]))
+            notes += [*result["meta"]["notes"], str(result["error"]["message"])]
             result = _timeline_attempt(FX_BACKEND, handle, args.limit, remaining, ctx, input)
             attempts.extend(result["meta"]["attempts"])
             break
         if result["error"]["code"] not in FALLBACK_ON or backend == order[-1]:
             break
-        notes.append(f"{backend}: {result['error']['message']}")
+        notes += [*result["meta"]["notes"], f"{backend}: {result['error']['message']}"]
     result["meta"]["attempts"] = attempts
     result["meta"]["notes"] = notes + result["meta"]["notes"]
     return result

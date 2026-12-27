@@ -6,7 +6,7 @@ import { runInNewContext } from "node:vm";
 const script = name => readFileSync(new URL(`../src/rsrc/channels/x/${name}`, import.meta.url), "utf8");
 const ops = JSON.parse(script("timeline_ops.json"));
 
-async function lookup(body, handle = "nobody", responses = [], page = "timeline_page.js") {
+async function lookup(body, handle = "nobody", responses = [], page = "timeline_page.js", resume = undefined) {
   const source = script(page).replace("/* PROJECT_TWEET */", script("project_tweet.js"))
     .replace("/* RATE */", script("rate.js"));
   const bodies = Array.isArray(body) ? [...body] : [body];
@@ -24,7 +24,7 @@ async function lookup(body, handle = "nobody", responses = [], page = "timeline_
     },
     URLSearchParams, AbortSignal,
   });
-  return read({ handle, reserve: 5, limit: 20, maxRequests: 5, application: "token", ops });
+  return read({ handle, reserve: 5, limit: 20, maxRequests: 5, application: "token", ops, resume });
 }
 
 test("search returns the SearchTimeline budget, not zero for absent headers", async () => {
@@ -108,4 +108,21 @@ test("a low lookup budget stops before UserTweets, even without a usable reset",
     assert.equal(result.account.core.screen_name, "aaruHQ");
     assert.equal(result.tweets.length, 0);
   }
+});
+
+test("a timeline cut short resumes at its cursor without a second lookup", async () => {
+  const user = {data: {user: {result: {rest_id: "123", core: {screen_name: "nobody"}, legacy: {statuses_count: 2}}}}};
+  const page = (id, cursor) => ({data: {user: {result: {timeline: {timeline: {instructions: [{
+    type: "TimelineAddEntries", entries: [
+      {content: {itemContent: {tweet_results: {result: {rest_id: id, legacy: {full_text: "post " + id},
+        core: {user_results: {result: {core: {screen_name: "nobody"}}}}}}}}},
+      ...(cursor ? [{content: {cursorType: "Bottom", value: cursor}}] : [])]}]}}}}}});
+  const cut = await lookup([user, page("1", "next")], "nobody", [{remaining: 40}, {remaining: 5}]);
+  assert.equal(cut.truncated, "rate_limited");
+  assert.equal(cut.cursor, "next");
+  const resume = JSON.parse(JSON.stringify({account: cut.account, tweets: cut.tweets, cursor: cut.cursor}));
+  const done = await lookup([page("2")], "nobody", [{remaining: 40}], "timeline_page.js", resume);
+  assert.equal(done.error, undefined);
+  assert.deepEqual([...done.tweets].map(entry => entry.tweet.rest_id), ["1", "2"]);
+  assert.equal(done.requests, 2);
 });

@@ -309,6 +309,55 @@ def test_wait_ends_after_an_hour_and_keeps_its_posts(capsys, monkeypatch, slept)
     assert sum(naps) <= 3600
 
 
+def test_wait_honors_a_pause_it_could_not_save(capsys, monkeypatch, slept):
+    now, naps, sleep = slept
+    monkeypatch.setattr(account, "save", lambda *args: (_ for _ in ()).throw(OSError()))
+    pages = iter([5, 40, 40, 40])
+
+    def execute(script):
+        if not script.startswith("const INPUT"):
+            return []
+        return ["RSRC_X " + json.dumps({"tweets": [], "cursor": None,
+                                        "rate": {"remaining": next(pages), "reset": now[0] + 600}})]
+    monkeypatch.setattr(browser, "execute", execute)
+    code, doc = run_waiting(capsys, sleep, "search", "q", "--since", "2026-01-01", "--until", "2026-01-15", "--wait")
+    assert doc["ok"] and len(naps) == 1 and naps[0] >= 600
+
+
+@pytest.mark.parametrize("cap, reason", [("3", "request_cap"), ("9", "rate_limited")])
+def test_wait_stops_with_partial_results_when_it_cannot_go_on(capsys, monkeypatch, slept, cap, reason):
+    now, naps, sleep = slept
+
+    def execute(script):
+        if not script.startswith("const INPUT"):
+            raise browser.BrowserError("blocked", "the tab will not close")
+        return ["RSRC_X " + json.dumps({"tweets": [], "cursor": None, "rate": {"remaining": 5, "reset": now[0] + 600}})]
+    monkeypatch.setattr(browser, "execute", execute)
+    code, doc = run_waiting(capsys, sleep, "search", "q", "--since", "2026-01-01", "--until", "2026-01-15",
+                            "--wait", "--max-requests", cap)
+    assert doc["meta"]["truncated"] == reason and doc["error"] is None and not naps
+
+
+def test_wait_resumes_a_timeline_the_budget_cut_short(capsys, monkeypatch, slept):
+    now, naps, sleep = slept
+    who = {"rest_id": "1", "core": {"screen_name": "sama"}, "legacy": {}}
+    configs = []
+
+    def execute(script):
+        if not script.startswith("const INPUT"):
+            return []
+        configs.append(json.loads(script.split("const INPUT = ", 1)[1].split(";\n", 1)[0]))
+        first = {"account": who, "tweets": [], "cursor": "next", "requests": 2, "truncated": "rate_limited",
+                 "rate": {"remaining": 5, "reset": now[0] + 600}}
+        rest = {"account": who, "tweets": [], "requests": 2, "rate": {"remaining": 40, "reset": now[0] + 600}}
+        return ["RSRC_X " + json.dumps(rest if len(configs) == 2 else first)]
+    monkeypatch.setattr(browser, "execute", execute)
+    code, doc = run_waiting(capsys, sleep, "timeline", "sama", "--wait")
+    assert doc["ok"] and not doc["meta"].get("truncated") and len(naps) == 1
+    assert configs[1]["resume"] == {"account": who, "tweets": [], "cursor": "next"}
+    assert configs[1]["maxRequests"] == 3 and doc["meta"]["attempts"][0]["requests"] == 4
+
+
 def test_wait_does_not_retry_a_refusal_from_x(capsys, monkeypatch, slept):
     now, naps, sleep = slept
     session_result(monkeypatch, {"error": "rate_limited", "rate": {"remaining": 0, "reset": now[0] + 600}})
