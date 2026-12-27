@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# On trial for 10 pull requests. Quiet: only findings worth acting on.
+reviews:
+  profile: quiet
+  high_level_summary: false # leave the author's description alone
+  sequence_diagrams: false
+  estimate_code_review_effort: false
+  related_issues: false
+  related_prs: false
+  suggested_labels: false
+  suggested_reviewers: false
+  in_progress_fortune: false
+chat:
+  art: false
