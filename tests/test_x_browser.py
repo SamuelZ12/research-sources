@@ -218,18 +218,29 @@ def test_browser_account_pause(run_x, monkeypatch, action, limited, remaining, r
     assert len(scripts) == 2
     scripts.clear()
     for command in ("search", "timeline"):
+        scripts.clear()
         code, doc, _ = run_x([command, "sama", "--backend", "x-browser"], None)
-        if retry:
+        if limited or (retry and command == action):
             assert code == 1 and doc["error"]["code"] == "rate_limited"
             assert doc["meta"]["attempts"][0]["requests"] == 0 and not scripts
             assert doc["meta"]["retry_at"] == f"2030-01-01T{retry}:00Z"
             assert doc["meta"]["retry_at"] in doc["error"]["message"]
-            assert "No request was sent" in doc["error"]["message"]
+            assert f"X {command} paused. No request was sent" in doc["error"]["message"]
         else:
-            assert doc["ok"] and scripts
+            assert (doc["ok"] or doc["error"]["code"] != "rate_limited") and scripts
     now += 3600
     scripts = session_result(monkeypatch, {"tweets": [], "cursor": None})
     assert run_x(["search", "q", "--backend", "x-browser"], None)[1]["ok"] and scripts
+
+
+def test_rate_limit_never_shortens_the_other_commands_pause(run_x, monkeypatch):
+    now = int(account.time())
+    session_result(monkeypatch, {"tweets": [], "cursor": None, "rate": {"remaining": 5, "reset": now + 900}})
+    run_x(["search", "q", "--backend", "x-browser"], None)
+    session_result(monkeypatch, {"requests": 3, "error": "rate_limited", "rate": {"remaining": 0, "reset": now + 300}})
+    assert run_x(["timeline", "sama", "--backend", "x-browser"], None)[1]["meta"]["retry_at"] == account.retry_at(now + 300)
+    _, doc, _ = run_x(["search", "q", "--backend", "x-browser"], None)
+    assert doc["meta"]["retry_at"] == account.retry_at(now + 900)
 
 
 @pytest.mark.parametrize("contents", [b"{", b"[]", b'\xff', b'{"x-browser":{"paused_until":"later"}}'])

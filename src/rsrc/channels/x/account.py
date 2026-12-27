@@ -1,4 +1,7 @@
-"""Browser commands read and update these deadlines under x-browser.lock."""
+"""Browser commands read and update these deadlines under x-browser.lock.
+
+X budgets search and timeline apart (seen 2026-12-27), so each backend and command has its own.
+"""
 
 import json
 import tempfile
@@ -8,6 +11,7 @@ from time import gmtime, strftime, time
 
 RESERVE = 5
 MAX_PAUSE = 3600
+COMMANDS = ("search", "timeline")
 
 
 def load(path):
@@ -17,12 +21,12 @@ def load(path):
         return {}
     if not isinstance(state, dict):
         return {}
-    return {backend: entry for backend, entry in state.items()
+    return {key: entry for key, entry in state.items()
             if isinstance(entry, dict) and type(entry.get("paused_until")) is int}
 
 
-def deadline(path, backend):
-    until = load(path).get(backend, {}).get("paused_until", 0)
+def deadline(path, backend, command):
+    until = load(path).get(f"{backend} {command}", {}).get("paused_until", 0)
     now = time()
     if now < until <= now + MAX_PAUSE:
         return until
@@ -40,9 +44,11 @@ def reset_time(data):
     return min(reset, now + MAX_PAUSE)
 
 
-def save(path, backend, until):
+def save(path, backend, commands, until):
     state = load(path)
-    state[backend] = {"paused_until": until}
+    for command in commands:
+        running = deadline(path, backend, command) or 0
+        state[f"{backend} {command}"] = {"paused_until": max(until, running)}
     with tempfile.TemporaryDirectory(dir=path.parent) as directory:
         temp = Path(directory) / path.name
         temp.write_text(json.dumps(state), encoding="utf-8")
