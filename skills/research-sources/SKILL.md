@@ -52,7 +52,7 @@ Each lookup prints one JSON object. `meta.returned` counts rows, not total match
 - `meta.failed` (`x read`): `{"input", "code", "message"}` per post that could not be read. The other posts still came back. While at least one post comes back, `error` stays `null` and the exit is `0`. Only when every post fails does `error` carry the first failure (exit `1`, or `2` for `usage`). A rate limit overrides partial success: the command exits 1 and keeps the posts read so far.
 - `meta.rejected`: `{"url", "reason"}` items dropped as `blocked_page` or `url_mismatch`. Never quote them.
 - `meta.truncated: "request_cap"`: the request budget ran out. Check `error` and which items arrived before you use a partial answer.
-- `meta.truncated: "rate_limited"` (signed-in X): the account's request reserve ran out partway. The items are partial, and the next search or timeline on that account waits until `meta.retry_at`.
+- `meta.truncated: "rate_limited"` (signed-in X): the account's request reserve ran out partway. The items are partial, and the next run of that command (search or timeline) waits until `meta.retry_at`.
 - `meta.notes`: upstream notes, for example `N post(s) outside their date window dropped`. A note that a newer `rsrc` is out ends with the command that updates it: run it.
 
 **Cite only URLs this tool returned in `items`** (a YouTube one may gain a `&t=` timestamp). An x.com URL from anywhere else (Grok, a web page, a summary) gets checked with `rsrc x read` before you quote or count it.
@@ -83,7 +83,7 @@ The channel's file lists the messages that change an action below. Check it befo
 
 **Stop scope.** A stop lasts for the session, with two exceptions: signed-in X gives a retry time, or the user says they finished the sign-in, human check or setup fix you asked for. Then rerun once.
 
-- **X.** Use the envelope's `backend` to identify which backend stopped. A stop from FxTwitter (`search`, `read`, `thread`, `replies` or `timeline`) ends all `rsrc x`. After a signed-in X backend stops, stop search and timeline on that account. For `rate_limited` with `meta.retry_at`, never retry or route around it before that time. You may rerun after it. Without `retry_at`, stop for the session. `x read` and `x replies` may verify specific URLs, and never stand in for a search. `blocked` on `x read` or `check --live-x` covers that one post only.
+- **X.** Use the envelope's `backend` to identify which backend stopped. A stop from FxTwitter (`search`, `read`, `thread`, `replies` or `timeline`) ends all `rsrc x`. After a signed-in X backend stops, stop search and timeline on that account for the session. The exception is `rate_limited` with `meta.retry_at`, which pauses one command until that time (`references/x.md`, Errors on X). `x read` and `x replies` may verify specific URLs, and never stand in for a search. `blocked` on `x read` or `check --live-x` covers that one post only.
 - **Reddit.** `rate_limited` or `blocked` stops all Reddit access: `rsrc reddit` and any Reddit page in Ego or the rsrc Chrome window, which share the same browser and account.
 - **YouTube.** `rate_limited` or `blocked` stops all `rsrc youtube`, search and `check youtube` included. A `source_blocked` transcript status counts as `blocked`.
 - **LinkedIn.** `blocked`, `rate_limited` or `auth_failed` stops LinkedIn access, including `check linkedin` and a bare `rsrc check`, which read a public post, and any LinkedIn page in Ego Lite.

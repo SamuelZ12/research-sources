@@ -72,6 +72,7 @@ def _lock(file):
 
 class Searcher(search.Searcher):
     backend = "x-browser"
+    command = "search"
     messages = MESSAGES
     page_size = search.PAGE_SIZE
 
@@ -104,8 +105,8 @@ class Searcher(search.Searcher):
                     if left <= 0:
                         raise CookieError("another X browser command is still running; wait for it to finish") from None
                     self.client._sleep(min(1, left))
-            if until := account.deadline(self.state_path, self.backend):
-                retry_at, message = account.retry(until, "X account paused. No request was sent.")
+            if until := account.deadline(self.state_path, self.backend, self.command):
+                retry_at, message = account.retry(until, f"X {self.command} paused. No request was sent.")
                 raise BrowserError("rate_limited", message, retry_at)
         except BaseException:
             self.lock.close()
@@ -135,7 +136,9 @@ class Searcher(search.Searcher):
         if not self.paused_until:
             return
         try:
-            account.save(self.state_path, self.backend, self.paused_until)
+            # X refused the account: rest both commands. A low budget rests only the command that spent it.
+            commands = account.COMMANDS if data.get("error") else (self.command,)
+            account.save(self.state_path, self.backend, commands, self.paused_until)
         except OSError:
             self.notes.append("Could not save the X account pause for other sessions.")
         if not data.get("error"):
@@ -236,6 +239,7 @@ def session_for(backend, client, environ, notes):
 
 def timeline(session, handle, limit):
     client = session.client
+    session.command = "timeline"
     if client.max_requests < 3:
         if session.backend == "x-chrome":
             raise CookieError("x-chrome needs --max-requests 3 or higher for navigation, lookup and timeline")
