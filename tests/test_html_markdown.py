@@ -1,5 +1,7 @@
 """HTML a site renders (Reddit bodies) as Markdown that keeps addresses and structure."""
 
+import pytest
+
 from rsrc.html_markdown import to_markdown
 
 
@@ -104,3 +106,15 @@ def test_an_image_with_only_a_srcset_keeps_its_largest_file():
     html = '<img srcset="https://img.example/s.jpg 320w, https://img.example/l.jpg 1080w" alt="Map [v2]">'
 
     assert to_markdown(html) == "![Map \\[v2\\]](https://img.example/l.jpg)"
+
+
+@pytest.mark.parametrize("srcset,expected", [
+    ("https://img.example/l.jpg 1080w, https://img.example/s.jpg 320w", "https://img.example/l.jpg"),
+    ("https://img.example/l.jpg 2x, https://img.example/s.jpg 1x", "https://img.example/l.jpg"),
+    ("https://img.example/a,b.jpg 1x, https://img.example/c.jpg 2x", "https://img.example/c.jpg"),
+    ("https://img.example/c.jpg 2x, https://img.example/a,b.jpg 3x", "https://img.example/a,b.jpg"),
+    ("https://img.example/bad.jpg 2z, https://img.example/good.jpg 1x", "https://img.example/good.jpg"),
+    ("https://img.example/a.jpg, https://img.example/b.jpg", "https://img.example/b.jpg"),
+])
+def test_srcset_picks_the_highest_resolution_candidate_not_the_last(srcset, expected):
+    assert to_markdown(f'<img srcset="{srcset}" alt="pic">') == f"![pic]({expected})"

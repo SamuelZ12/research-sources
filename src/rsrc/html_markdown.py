@@ -23,6 +23,42 @@ IMAGE_FILE = re.compile(r"\.(?:png|jpe?g|gif|webp|avif|bmp|svg)(?:[?#]|$)|^https
                         re.IGNORECASE)
 MAX_TABLE_CELLS = 10_000
 _SPACE = re.compile(r"\s+")
+_SRCSET_NUMBER = re.compile(r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)")
+_SRCSET_SPACE = " \t\n\r\f"
+
+
+def _srcset_candidates(value: str):
+    """Yield (url, descriptors) pairs from a srcset attribute, as the HTML parser does.
+
+    A candidate's URL runs up to ASCII whitespace; trailing commas end a descriptor-less
+    candidate. Otherwise descriptors follow until the next comma, so commas inside a URL stay
+    part of it."""
+    pos, end = 0, len(value)
+    while pos < end:
+        while pos < end and value[pos] in _SRCSET_SPACE + ",":
+            pos += 1
+        if pos >= end:
+            break
+        start = pos
+        while pos < end and value[pos] not in _SRCSET_SPACE:
+            pos += 1
+        url = value[start:pos]
+        descriptors = []
+        if not url.endswith(","):
+            while pos < end:
+                while pos < end and value[pos] in _SRCSET_SPACE:
+                    pos += 1
+                dstart = pos
+                while pos < end and value[pos] not in _SRCSET_SPACE + ",":
+                    pos += 1
+                if pos > dstart:
+                    descriptors.append(value[dstart:pos])
+                if pos < end and value[pos] == ",":
+                    pos += 1
+                    break
+        else:
+            url = url.rstrip(",")
+        yield url, " ".join(descriptors)
 
 
 def destination(url: str) -> str:
@@ -295,8 +331,24 @@ class _Renderer:
 
     @staticmethod
     def first_srcset(node: Node) -> str:
-        candidates = [c.strip().split(" ")[0] for c in node.attrs.get("srcset", "").split(",") if c.strip()]
-        return candidates[-1] if candidates else ""  # the last candidate is the largest
+        """The highest-resolution candidate in `srcset`; "" when it has none.
+
+        Browsers pick by descriptor (`w` width or `x` pixel density), not by position, so the
+        last entry is not necessarily the largest. A candidate with no descriptor is 1x, and
+        ties go to the last candidate. Addresses may contain commas, so candidates are split on
+        whitespace-delimited descriptors rather than on commas (WHATWG "parse a srcset")."""
+        best_width: tuple[int, str] | None = None
+        best_density: tuple[float, str] | None = None
+        for url, descriptor in _srcset_candidates(node.attrs.get("srcset", "")):
+            if descriptor.endswith("w") and descriptor[:-1].isascii() and descriptor[:-1].isdigit():
+                score = int(descriptor[:-1])
+                if score > 0 and (best_width is None or score >= best_width[0]):
+                    best_width = (score, url)
+            elif descriptor == "" or (descriptor.endswith("x") and _SRCSET_NUMBER.fullmatch(descriptor[:-1])):
+                score = 1.0 if descriptor == "" else float(descriptor[:-1])
+                if score > 0 and (best_density is None or score >= best_density[0]):
+                    best_density = (score, url)
+        return (best_width or best_density or (0, ""))[1]
 
     def raw_text(self, node) -> str:
         if isinstance(node, str):
