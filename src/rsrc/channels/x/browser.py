@@ -86,8 +86,22 @@ class Searcher(search.Searcher):
         self.lock = None
         self.state_path = Path.home() / ".cache/rsrc/x-account.json"
         self.paused_until = None
+        self.wait_until = 0  # with --wait, the latest time this command may sleep to
 
     def __enter__(self):
+        while True:
+            self.acquire()
+            if not (until := account.deadline(self.state_path, self.backend, self.command)):
+                return self
+            self.lock.close()
+            if until >= self.wait_until:
+                self.paused_until = until
+                retry_at, message = account.retry(until, f"X {self.command} paused. No request was sent.")
+                raise BrowserError("rate_limited", message, retry_at)
+            self.notes.append(f"Waited for X's {self.command} budget to reset at {account.retry_at(until)}.")
+            self.client._sleep(until - account.time() + 1)
+
+    def acquire(self):
         lock_path = self.state_path.with_name("x-browser.lock")
         try:
             lock_path.parent.mkdir(parents=True, exist_ok=True)
@@ -95,7 +109,7 @@ class Searcher(search.Searcher):
         except OSError:
             raise CookieError("Cannot open the X browser lock. Check write access to ~/.cache/rsrc.") from None
         try:
-            deadline = self.client._clock() + 60
+            deadline = self.client._clock() + max(60, self.wait_until - account.time())
             while True:
                 try:
                     _lock(self.lock)
@@ -105,13 +119,21 @@ class Searcher(search.Searcher):
                     if left <= 0:
                         raise CookieError("another X browser command is still running; wait for it to finish") from None
                     self.client._sleep(min(1, left))
-            if until := account.deadline(self.state_path, self.backend, self.command):
-                retry_at, message = account.retry(until, f"X {self.command} paused. No request was sent.")
-                raise BrowserError("rate_limited", message, retry_at)
         except BaseException:
             self.lock.close()
             raise
-        return self
+
+    def rest(self):
+        """Close the tab and free the lock until X's budget resets, then go on in a new tab."""
+        if self.paused_until >= self.wait_until:
+            raise ReserveReached()
+        self.__exit__(None, None, None)
+        self.first, self.cleanup_needed, self.paused_until = True, False, None
+        self.space = "rsrc X search " + uuid.uuid4().hex
+        try:
+            self.__enter__()
+        except BrowserError:  # other commands spent the new budget first, and no waiting time is left
+            raise ReserveReached() from None
 
     def __exit__(self, typ, value, tb):
         try:
@@ -148,7 +170,7 @@ class Searcher(search.Searcher):
 
     def _fetch(self, query, product, cursor, query_id, count):
         if self.paused_until:
-            raise ReserveReached()
+            self.rest()
         cost = 2 if self.first else 1
         if self.client.requests_made + cost > self.client.max_requests:
             if self.first:
@@ -212,7 +234,8 @@ class ChromeSearcher(Searcher):
 
     def cleanup(self, *args):
         if self.tab:
-            self.tab.__exit__(*args)
+            tab, self.tab = self.tab, None
+            tab.__exit__(*args)
 
     def evaluate(self, script, config):
         if self.tab is None:
@@ -231,10 +254,11 @@ class ChromeSearcher(Searcher):
         return self.tab.evaluate("(" + page_program(script) + ")(" + json.dumps(config) + ")")
 
 
-def session_for(backend, client, environ, notes):
-    if backend == "x-chrome":
-        return ChromeSearcher(client, environ, notes)
-    return Searcher(client, environ, notes)
+def session_for(backend, client, environ, notes, wait=False):
+    session = (ChromeSearcher if backend == "x-chrome" else Searcher)(client, environ, notes)
+    if wait:
+        session.wait_until = account.time() + account.MAX_PAUSE
+    return session
 
 
 def timeline(session, handle, limit):

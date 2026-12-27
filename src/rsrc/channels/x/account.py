@@ -60,6 +60,5 @@ def retry_at(until):
 
 
 def retry(until, reason):
-    retry_at = strftime("%Y-%m-%dT%H:%M:%SZ", gmtime(until))
     minutes = ceil((until - time()) / 60)
-    return retry_at, f"{reason} Run again after {retry_at} (about {minutes} min)."
+    return retry_at(until), f"{reason} Run again after {retry_at(until)} (about {minutes} min), or now with --wait and a command timeout over an hour."

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from rsrc import ego
+from rsrc import cli, ego
 from rsrc.channels.x import account, browser, search
 from rsrc.http import Client
 
@@ -241,6 +241,79 @@ def test_rate_limit_never_shortens_the_other_commands_pause(run_x, monkeypatch):
     assert run_x(["timeline", "sama", "--backend", "x-browser"], None)[1]["meta"]["retry_at"] == account.retry_at(now + 300)
     _, doc, _ = run_x(["search", "q", "--backend", "x-browser"], None)
     assert doc["meta"]["retry_at"] == account.retry_at(now + 900)
+
+
+@pytest.fixture
+def slept(monkeypatch):
+    """Fake time that moves only when a command sleeps. The lock must be free for others meanwhile."""
+    now, naps = [1893456000], []
+
+    def sleep(seconds):
+        if seconds > 5:
+            with (Path.home() / ".cache/rsrc/x-browser.lock").open("a") as lock:
+                browser._lock(lock)
+            naps.append(seconds)
+        now[0] += seconds
+    monkeypatch.setattr(account, "time", lambda: now[0])
+    return now, naps, sleep
+
+
+def run_waiting(capsys, sleep, *argv):
+    code = cli.main(["x", *argv, "--backend", "x-browser"], cli.Context(environ={}, transport=None, sleep=sleep))
+    return code, json.loads(capsys.readouterr().out)
+
+
+def test_wait_finishes_a_search_the_budget_cut_short(capsys, monkeypatch, slept):
+    now, naps, sleep = slept
+    windows = []
+
+    def execute(script):
+        if not script.startswith("const INPUT"):
+            return []
+        windows.append(script)
+        low = len(windows) == 2
+        return ["RSRC_X " + json.dumps({"tweets": [], "cursor": None,
+                                        "rate": {"remaining": 5 if low else 40, "reset": now[0] + 600}})]
+    monkeypatch.setattr(browser, "execute", execute)
+    search_args = ["search", "q", "--since", "2026-01-01", "--until", "2026-01-29"]
+    code, doc = run_waiting(capsys, sleep, *search_args)
+    assert len(windows) == 2 and doc["meta"]["truncated"] == "rate_limited" and not naps
+    windows.clear()
+    (Path.home() / ".cache/rsrc/x-account.json").unlink()
+    code, doc = run_waiting(capsys, sleep, *search_args, "--wait")
+    assert len(windows) == 4 and not doc["meta"].get("truncated") and "retry_at" not in doc["meta"]
+    assert len(naps) == 1 and 600 <= naps[0] <= 602
+
+
+@pytest.mark.parametrize("action", ["search", "timeline"])
+def test_wait_starts_a_paused_command_after_the_reset(capsys, monkeypatch, slept, action):
+    now, naps, sleep = slept
+    path = Path.home() / ".cache/rsrc/x-account.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    account.save(path, "x-browser", account.COMMANDS, now[0] + 300)
+    scripts = session_result(monkeypatch, {"requests": 3, "tweets": [], "cursor": None,
+                                           "account": {"rest_id": "1", "core": {"screen_name": "sama"}}})
+    code, doc = run_waiting(capsys, sleep, action, "sama", "--wait")
+    assert doc["ok"] and scripts and len(naps) == 1
+    assert any("Waited for X" in note for note in doc["meta"]["notes"])
+
+
+def test_wait_ends_after_an_hour_and_keeps_its_posts(capsys, monkeypatch, slept):
+    now, naps, sleep = slept
+
+    def execute(script):  # every page finds the budget spent again
+        return ["RSRC_X " + json.dumps({"tweets": [], "cursor": None, "rate": {"remaining": 5, "reset": now[0] + 900}})]
+    monkeypatch.setattr(browser, "execute", execute)
+    code, doc = run_waiting(capsys, sleep, "search", "q", "--since", "2026-01-01", "--until", "2026-12-01", "--wait")
+    assert doc["meta"]["truncated"] == "rate_limited" and doc["meta"]["retry_at"]
+    assert sum(naps) <= 3600
+
+
+def test_wait_does_not_retry_a_refusal_from_x(capsys, monkeypatch, slept):
+    now, naps, sleep = slept
+    session_result(monkeypatch, {"error": "rate_limited", "rate": {"remaining": 0, "reset": now[0] + 600}})
+    code, doc = run_waiting(capsys, sleep, "search", "q", "--wait")
+    assert code == 1 and doc["error"]["code"] == "rate_limited" and not naps
 
 
 @pytest.mark.parametrize("contents", [b"{", b"[]", b'\xff', b'{"x-browser":{"paused_until":"later"}}'])
