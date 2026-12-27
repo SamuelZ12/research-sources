@@ -212,8 +212,8 @@ def _search(args, backend, ctx, max_requests) -> dict:
         code = error_code(e)
         if isinstance(e, browser.BrowserError) and e.retry_at:
             run["meta"]["retry_at"] = e.retry_at
-        # Usage and cookie errors happen before any request: no backend call to report.
-        attempts = [] if code in ("usage", "config") else [_attempt(backend, code, client, started)]
+        # Usage and cookie errors mostly happen before any request: no backend call to report.
+        attempts = [] if code in ("usage", "config") and not client.requests_made else [_attempt(backend, code, client, started)]
         return {**run, "outcome": code, "attempts": attempts, "error": env.error(code, str(e))}
     outcome = "ok" if items else "no_results"
     if capped:

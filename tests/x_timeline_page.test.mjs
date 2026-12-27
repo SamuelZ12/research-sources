@@ -6,7 +6,7 @@ import { runInNewContext } from "node:vm";
 const script = name => readFileSync(new URL(`../src/rsrc/channels/x/${name}`, import.meta.url), "utf8");
 const ops = JSON.parse(script("timeline_ops.json"));
 
-async function lookup(body, handle = "nobody", responses = [], page = "timeline_page.js", resume = undefined) {
+async function lookup(body, handle = "nobody", responses = [], page = "timeline_page.js", resume = undefined, urls = []) {
   const source = script(page).replace("/* PROJECT_TWEET */", script("project_tweet.js"))
     .replace("/* RATE */", script("rate.js"));
   const bodies = Array.isArray(body) ? [...body] : [body];
@@ -15,7 +15,8 @@ async function lookup(body, handle = "nobody", responses = [], page = "timeline_
     location: { origin: "https://x.com", href: "https://x.com/robots.txt" },
     document: { contentType: "text/plain", querySelector: () => null },
     cookieStore: { get: async () => ({ value: "csrf" }) },
-    fetch: async () => {
+    fetch: async url => {
+      urls.push(url);
       const {status = 200, remaining = null, reset = null} = responses.shift() || {};
       const headers = new Headers({"content-type": "application/json"});
       if (remaining !== null) headers.set("x-rate-limit-remaining", remaining);
@@ -121,8 +122,10 @@ test("a timeline cut short resumes at its cursor without a second lookup", async
   assert.equal(cut.truncated, "rate_limited");
   assert.equal(cut.cursor, "next");
   const resume = JSON.parse(JSON.stringify({account: cut.account, tweets: cut.tweets, cursor: cut.cursor}));
-  const done = await lookup([page("2")], "nobody", [{remaining: 40}], "timeline_page.js", resume);
+  const urls = [];
+  const done = await lookup([page("2")], "nobody", [{remaining: 40}], "timeline_page.js", resume, urls);
   assert.equal(done.error, undefined);
   assert.deepEqual([...done.tweets].map(entry => entry.tweet.rest_id), ["1", "2"]);
   assert.equal(done.requests, 2);
+  assert.equal(JSON.parse(new URL(urls[0], "https://x.com").searchParams.get("variables")).cursor, "next");
 });

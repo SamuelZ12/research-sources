@@ -89,6 +89,8 @@ class Searcher(search.Searcher):
         self.wait_until = 0  # with --wait, the latest time this command may sleep to
 
     def __enter__(self):
+        if self.client.max_requests < 2:
+            raise CookieError(f"{self.backend} needs --max-requests 2 or higher for navigation and search")
         while True:
             self.acquire()
             saved = account.deadline(self.state_path, self.backend, self.command) or 0
@@ -138,7 +140,8 @@ class Searcher(search.Searcher):
             self.space = "rsrc X search " + uuid.uuid4().hex
             self.lock.close()
             self.__enter__()
-        except (HttpError, CookieError, OSError):  # the tab would not close, or others kept X busy for the hour
+        except (HttpError, CookieError, OSError) as e:  # the tab would not close, or others kept X busy for the hour
+            self.notes.append(f"Stopped waiting for X's {self.command} budget: {e}")
             raise ReserveReached() from None
 
     def __exit__(self, typ, value, tb):
@@ -179,8 +182,6 @@ class Searcher(search.Searcher):
             self.rest()
         cost = 2 if self.first else 1
         if self.client.requests_made + cost > self.client.max_requests:
-            if self.first:
-                raise CookieError(f"{self.backend} needs --max-requests 2 or higher for navigation and search")
             raise CapReached()
         variables = dict(rawQuery=query, product=product, querySource="typed_query", count=count)
         if cursor:
@@ -291,7 +292,10 @@ def timeline(session, handle, limit):
                 break
             try:
                 session.rest()
-            except (ReserveReached, CapReached):
+            except CapReached:
+                data["capped"] = True
+                break
+            except ReserveReached:
                 break
             config |= dict(space=session.space, maxRequests=client.max_requests - client.requests_made,
                            resume={key: data.get(key) for key in ("account", "tweets", "cursor")})

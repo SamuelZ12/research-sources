@@ -88,7 +88,7 @@ Give dates only through `--since` and `--until` (YYYY-MM-DD, UTC). `--until` is 
 
 ## Errors on X
 
-- `rate_limited` on signed-in X: with `meta.retry_at`, never retry or route around that command (search or timeline) before that time. You may rerun after it, or rerun now with `--wait`, and the other command may still run. Without `retry_at`, stop both for the session.
+- `rate_limited` on signed-in X: with `meta.retry_at`, never retry or route around that command (search or timeline) before that time. You may rerun after it, and the other command may still run. Only when the message offers `--wait`, or the items were cut short by the reserve, may you rerun now with `--wait` and a command timeout over an hour: it waits for the reset, then finishes. Without `retry_at`, stop both for the session.
 - `auth_failed`: for `x-graphql`, ask the user to refresh the cookie pair. For `x-browser`, ask the user to check the signed-in X session in Ego Lite. For `x-chrome`, ask the user to check it in the connected Chrome profile.
 - `upstream_error` or `network_error` on `x search`: after the one rerun, try the other backend with `--backend` only if it is absent from `meta.attempts`. If every SearchTimeline query ID was rejected, stop using that backend and pass the user the printed fix.
 - `config` that says another browser X command is running: wait for it to finish and rerun.

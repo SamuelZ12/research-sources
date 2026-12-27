@@ -97,9 +97,11 @@ def main():
         stack.enter_context(patch.object(browser, "page_program", lambda p: program(p).replace("https://x.com", origin)))
         stack.enter_context(patch.object(chrome.WebSocket, "receive", capture))
         stack.enter_context(patch.object(subprocess, "Popen", start))
+        stack.enter_context(patch.object(Path, "home", lambda: Path(root)))  # keep the X pause out of the real home
         environ = {"RSRC_X_ENV": root + "/config/x.env", "XDG_DATA_HOME": root, "XDG_CACHE_HOME": root}
         def run(argv, fault=None):
             faults["mode"] = fault
+            (Path(root) / ".cache/rsrc/x-account.json").unlink(missing_ok=True)
             messages.clear()
             routes.clear()
             queries.clear()
@@ -151,7 +153,7 @@ def main():
             "page = browser.page_program\n"
             "browser.page_program = lambda p: page(p).replace('https://x.com', connection.ORIGIN)\n"
         , encoding="utf-8")
-        child_env = {**os.environ, **environ, "RSRC_X_SEARCH": "", "PYTHONPATH": root}
+        child_env = {**os.environ, **environ, "HOME": root, "RSRC_X_SEARCH": "", "PYTHONPATH": root}
         binary = Path(sys.executable).with_name("rsrc")
         for argv in [["x", "connect", "--cdp", endpoint], ["check", "x"],
                      ["x", "search", "compiler", "--limit", "1"],

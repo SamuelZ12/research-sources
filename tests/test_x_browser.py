@@ -46,10 +46,9 @@ def test_browser_errors_stop_the_search(monkeypatch, code, dispatched):
 
 
 def test_one_request_cannot_open_browser():
-    with browser.Searcher(Client(min_interval=1, max_requests=1), {}) as session:
-        with pytest.raises(browser.CookieError, match="--max-requests 2"):
-            session.page("q", "Top", None, 20)
-        assert session.client.requests_made == 0
+    with pytest.raises(browser.CookieError, match="--max-requests 2 or higher"):
+        with browser.Searcher(Client(min_interval=1, max_requests=1), {}):
+            pass
 
 
 @pytest.mark.parametrize("release", [True, False])
