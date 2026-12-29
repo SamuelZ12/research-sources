@@ -23,42 +23,22 @@ IMAGE_FILE = re.compile(r"\.(?:png|jpe?g|gif|webp|avif|bmp|svg)(?:[?#]|$)|^https
                         re.IGNORECASE)
 MAX_TABLE_CELLS = 10_000
 _SPACE = re.compile(r"\s+")
-_SRCSET_NUMBER = re.compile(r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)")
-_SRCSET_SPACE = " \t\n\r\f"
+# One `srcset` candidate as browsers split it: an address up to whitespace, then its descriptors up
+# to a comma outside parentheses. A comma ending the address ends the candidate.
+_SRCSET_CANDIDATE = re.compile(r"([^ \t\n\r\f,](?:[^ \t\n\r\f]*[^ \t\n\r\f,])?)(,|(?:\([^)]*\)?|[^,(]+)*)")
+_SRCSET_WIDTH = re.compile(r"(?:[0-9]+h )?([0-9]+)w(?: [0-9]+h)?")
+_SRCSET_DENSITY = re.compile(r"((?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)x")
 
 
-def _srcset_candidates(value: str):
-    """Yield (url, descriptors) pairs from a srcset attribute, as the HTML parser does.
-
-    A candidate's URL runs up to ASCII whitespace; trailing commas end a descriptor-less
-    candidate. Otherwise descriptors follow until the next comma, so commas inside a URL stay
-    part of it."""
-    pos, end = 0, len(value)
-    while pos < end:
-        while pos < end and value[pos] in _SRCSET_SPACE + ",":
-            pos += 1
-        if pos >= end:
-            break
-        start = pos
-        while pos < end and value[pos] not in _SRCSET_SPACE:
-            pos += 1
-        url = value[start:pos]
-        descriptors = []
-        if not url.endswith(","):
-            while pos < end:
-                while pos < end and value[pos] in _SRCSET_SPACE:
-                    pos += 1
-                dstart = pos
-                while pos < end and value[pos] not in _SRCSET_SPACE + ",":
-                    pos += 1
-                if pos > dstart:
-                    descriptors.append(value[dstart:pos])
-                if pos < end and value[pos] == ",":
-                    pos += 1
-                    break
-        else:
-            url = url.rstrip(",")
-        yield url, " ".join(descriptors)
+def _srcset_rank(descriptors: str) -> tuple[int, float]:
+    """Sorts `srcset` candidates by size: any width above any density above an invalid descriptor."""
+    text = " ".join(descriptors.strip(",").split()) or "1x"
+    for kind, pattern in ((2, _SRCSET_WIDTH), (1, _SRCSET_DENSITY)):
+        match = pattern.fullmatch(text)
+        # float() reads a number of any length; one too large for it is not a real size
+        if match and 0 < (size := float(match[1])) < float("inf"):
+            return kind, size
+    return 0, 0.0
 
 
 def destination(url: str) -> str:
@@ -272,7 +252,7 @@ class _Renderer:
         if tag == "br":
             return "\n"
         if tag == "img":
-            return self.image(node, node.attrs.get("src") or self.first_srcset(node))
+            return self.image(node, self.image_url(node))
         if tag in MEDIA:
             sources = [node.attrs.get("src") or node.attrs.get("data")]
             sources += [c.attrs.get("src") for c in node.children if isinstance(c, Node) and c.tag == "source"]
@@ -304,7 +284,7 @@ class _Renderer:
         meaningful = [c for c in node.children if not (isinstance(c, str) and not c.strip())]
         if len(meaningful) == 1 and isinstance(meaningful[0], Node) and meaningful[0].tag == "img":
             image = meaningful[0]
-            src = self.url(image.attrs.get("src") or self.first_srcset(image))
+            src = self.image_url(image)
             if href and href != src and not IMAGE_FILE.search(href):  # a thumbnail linking to a page
                 return f"[{self.image(image, src) or 'image'}]({destination(href)})"
             return self.image(image, href or src)
@@ -322,55 +302,25 @@ class _Renderer:
     def inline_children(self, node: Node) -> str:
         return "".join(self.inline(c) for c in node.children)
 
-    def image(self, node: Node, src) -> str:
-        src = self.url(src)
+    @staticmethod
+    def image(node: Node, src: str) -> str:
         if not src:
             return ""
         alt = label(" ".join((node.attrs.get("alt") or "image").split()))
         return f"![{alt}]({destination(src)})"
 
-    def first_srcset(self, node: Node) -> str:
-        """The highest-resolution candidate in `srcset`; "" when it has none.
+    def image_url(self, node: Node) -> str:
+        """An image's resolved address: its `src`, or else the largest file in its `srcset`."""
+        return self.url(node.attrs.get("src")) or self.largest_srcset(node.attrs.get("srcset", ""))
 
-        Browsers pick by descriptor (`w` width or `x` pixel density), not by position, so the
-        last entry is not necessarily the largest. A width may be paired with a height
-        descriptor (`1080w 720h`), a candidate with no descriptor is 1x, and ties go to the
-        last candidate. Addresses may contain commas, so candidates are split on
-        whitespace-delimited descriptors rather than on commas (WHATWG "parse a srcset").
-        Addresses rejected by `url()` (script/data) are skipped; when no descriptor is valid,
-        fall back to the last usable candidate like the previous implementation."""
-        best_width: tuple[int, str] | None = None
-        best_density: tuple[float, str] | None = None
-        last_usable = ""
-        for raw_url, descriptor in _srcset_candidates(node.attrs.get("srcset", "")):
-            url = self.url(raw_url)
-            if not url:
-                continue
-            tokens = descriptor.split()
-            width = next((t[:-1] for t in tokens
-                          if t.endswith("w") and t[:-1].isascii() and t[:-1].isdigit()), None)
-            density = next((t[:-1] for t in tokens
-                            if t.endswith("x") and _SRCSET_NUMBER.fullmatch(t[:-1])), None)
-            try:
-                wscore = int(width) if width is not None else None
-            except ValueError:  # Python's int_max_str_digits limit (4300)
-                continue  # skip an absurd width instead of crashing the render
-            last_usable = url
-            if wscore is not None and wscore > 0:
-                if best_width is None or wscore >= best_width[0]:
-                    best_width = (wscore, url)
-            elif density is not None:
-                dscore = float(density)
-                if dscore > 0 and (best_density is None or dscore >= best_density[0]):
-                    best_density = (dscore, url)
-            elif not tokens:
-                if best_density is None or 1.0 >= best_density[0]:
-                    best_density = (1.0, url)
-        if best_width:
-            return best_width[1]
-        if best_density:
-            return best_density[1]
-        return last_usable
+    def largest_srcset(self, srcset: str) -> str:
+        """The resolved address of the largest usable candidate, the last one on a tie; "" for none."""
+        best, rank = "", (0, 0.0)
+        for address, descriptors in _SRCSET_CANDIDATE.findall(srcset):
+            url, candidate = self.url(address), _srcset_rank(descriptors)
+            if url and candidate >= rank:
+                best, rank = url, candidate
+        return best
 
     def raw_text(self, node) -> str:
         if isinstance(node, str):
