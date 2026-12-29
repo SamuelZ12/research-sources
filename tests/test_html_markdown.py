@@ -122,6 +122,9 @@ def test_an_image_with_only_a_srcset_keeps_its_largest_file():
     # Each candidate's descriptors are checked as a whole.
     ("https://img.example/bad.jpg 1600w 2x, https://img.example/good.jpg 800w", "https://img.example/good.jpg"),
     ("https://img.example/bad.jpg 900w 2z, https://img.example/good.jpg 800w", "https://img.example/good.jpg"),
+    ("https://img.example/bad.jpg 900w 0h, https://img.example/good.jpg 800w", "https://img.example/good.jpg"),
+    ("https://img.example/bad.jpg 1h 900w 1h, https://img.example/good.jpg 800w", "https://img.example/good.jpg"),
+    ("https://img.example/l.jpg 720h 1080w, https://img.example/s.jpg 320w", "https://img.example/l.jpg"),
     ("https://img.example/bad.jpg 3.x, https://img.example/good.jpg 2x", "https://img.example/good.jpg"),
     ("https://img.example/l.jpg 2e0x, https://img.example/s.jpg 1x", "https://img.example/l.jpg"),
     ("https://img.example/bad.jpg fn(a, no.jpg 9x, z), https://img.example/good.jpg 1x",

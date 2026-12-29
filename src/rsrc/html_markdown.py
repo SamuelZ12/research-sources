@@ -26,7 +26,7 @@ _SPACE = re.compile(r"\s+")
 # One `srcset` candidate as browsers split it: an address up to whitespace, then its descriptors up
 # to a comma outside parentheses. A comma ending the address ends the candidate.
 _SRCSET_CANDIDATE = re.compile(r"([^ \t\n\r\f,](?:[^ \t\n\r\f]*[^ \t\n\r\f,])?)(,|(?:\([^)]*\)?|[^,(]+)*)")
-_SRCSET_WIDTH = re.compile(r"(?:[0-9]+h )?([0-9]+)w(?: [0-9]+h)?")
+_SRCSET_WIDTH = re.compile(r"(?!.*h .*h)(?:0*[1-9][0-9]*h )?([0-9]+)w(?: 0*[1-9][0-9]*h)?")  # at most one height
 _SRCSET_DENSITY = re.compile(r"((?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)x")
 
 
