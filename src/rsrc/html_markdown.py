@@ -329,26 +329,48 @@ class _Renderer:
         alt = label(" ".join((node.attrs.get("alt") or "image").split()))
         return f"![{alt}]({destination(src)})"
 
-    @staticmethod
-    def first_srcset(node: Node) -> str:
+    def first_srcset(self, node: Node) -> str:
         """The highest-resolution candidate in `srcset`; "" when it has none.
 
         Browsers pick by descriptor (`w` width or `x` pixel density), not by position, so the
-        last entry is not necessarily the largest. A candidate with no descriptor is 1x, and
-        ties go to the last candidate. Addresses may contain commas, so candidates are split on
-        whitespace-delimited descriptors rather than on commas (WHATWG "parse a srcset")."""
+        last entry is not necessarily the largest. A width may be paired with a height
+        descriptor (`1080w 720h`), a candidate with no descriptor is 1x, and ties go to the
+        last candidate. Addresses may contain commas, so candidates are split on
+        whitespace-delimited descriptors rather than on commas (WHATWG "parse a srcset").
+        Addresses rejected by `url()` (script/data) are skipped; when no descriptor is valid,
+        fall back to the last usable candidate like the previous implementation."""
         best_width: tuple[int, str] | None = None
         best_density: tuple[float, str] | None = None
-        for url, descriptor in _srcset_candidates(node.attrs.get("srcset", "")):
-            if descriptor.endswith("w") and descriptor[:-1].isascii() and descriptor[:-1].isdigit():
-                score = int(descriptor[:-1])
-                if score > 0 and (best_width is None or score >= best_width[0]):
-                    best_width = (score, url)
-            elif descriptor == "" or (descriptor.endswith("x") and _SRCSET_NUMBER.fullmatch(descriptor[:-1])):
-                score = 1.0 if descriptor == "" else float(descriptor[:-1])
-                if score > 0 and (best_density is None or score >= best_density[0]):
-                    best_density = (score, url)
-        return (best_width or best_density or (0, ""))[1]
+        last_usable = ""
+        for raw_url, descriptor in _srcset_candidates(node.attrs.get("srcset", "")):
+            url = self.url(raw_url)
+            if not url:
+                continue
+            tokens = descriptor.split()
+            width = next((t[:-1] for t in tokens
+                          if t.endswith("w") and t[:-1].isascii() and t[:-1].isdigit()), None)
+            density = next((t[:-1] for t in tokens
+                            if t.endswith("x") and _SRCSET_NUMBER.fullmatch(t[:-1])), None)
+            try:
+                wscore = int(width) if width is not None else None
+            except ValueError:  # Python's int_max_str_digits limit (4300)
+                continue  # skip an absurd width instead of crashing the render
+            last_usable = url
+            if wscore is not None and wscore > 0:
+                if best_width is None or wscore >= best_width[0]:
+                    best_width = (wscore, url)
+            elif density is not None:
+                dscore = float(density)
+                if dscore > 0 and (best_density is None or dscore >= best_density[0]):
+                    best_density = (dscore, url)
+            elif not tokens:
+                if best_density is None or 1.0 >= best_density[0]:
+                    best_density = (1.0, url)
+        if best_width:
+            return best_width[1]
+        if best_density:
+            return best_density[1]
+        return last_usable
 
     def raw_text(self, node) -> str:
         if isinstance(node, str):

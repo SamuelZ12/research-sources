@@ -115,6 +115,16 @@ def test_an_image_with_only_a_srcset_keeps_its_largest_file():
     ("https://img.example/c.jpg 2x, https://img.example/a,b.jpg 3x", "https://img.example/a,b.jpg"),
     ("https://img.example/bad.jpg 2z, https://img.example/good.jpg 1x", "https://img.example/good.jpg"),
     ("https://img.example/a.jpg, https://img.example/b.jpg", "https://img.example/b.jpg"),
+    # Width paired with a height descriptor, and rejected / invalid candidates.
+    ("https://img.example/l.jpg 1080w 720h, https://img.example/s.jpg 320w 240h", "https://img.example/l.jpg"),
+    ("https://img.example/a.jpg 2z", "https://img.example/a.jpg"),
+    ("data:image/png;base64,AAAA 2x, https://img.example/photo.png 1x", "https://img.example/photo.png"),
 ])
 def test_srcset_picks_the_highest_resolution_candidate_not_the_last(srcset, expected):
     assert to_markdown(f'<img srcset="{srcset}" alt="pic">') == f"![pic]({expected})"
+
+
+def test_srcset_skips_oversized_width_descriptor():
+    wide = "9" * 4301
+    html = f'<img srcset="https://img.example/huge.jpg {wide}w, https://img.example/ok.jpg 800w" alt="pic">'
+    assert to_markdown(html) == "![pic](https://img.example/ok.jpg)"
