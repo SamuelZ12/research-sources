@@ -119,12 +119,41 @@ def test_an_image_with_only_a_srcset_keeps_its_largest_file():
     ("https://img.example/l.jpg 1080w 720h, https://img.example/s.jpg 320w 240h", "https://img.example/l.jpg"),
     ("https://img.example/a.jpg 2z", "https://img.example/a.jpg"),
     ("data:image/png;base64,AAAA 2x, https://img.example/photo.png 1x", "https://img.example/photo.png"),
+    # Each candidate's descriptors are checked as a whole.
+    ("https://img.example/bad.jpg 1600w 2x, https://img.example/good.jpg 800w", "https://img.example/good.jpg"),
+    ("https://img.example/bad.jpg 900w 2z, https://img.example/good.jpg 800w", "https://img.example/good.jpg"),
+    ("https://img.example/bad.jpg 900w 0h, https://img.example/good.jpg 800w", "https://img.example/good.jpg"),
+    ("https://img.example/bad.jpg 1h 900w 1h, https://img.example/good.jpg 800w", "https://img.example/good.jpg"),
+    ("https://img.example/l.jpg 720h 1080w, https://img.example/s.jpg 320w", "https://img.example/l.jpg"),
+    ("https://img.example/bad.jpg 3.x, https://img.example/good.jpg 2x", "https://img.example/good.jpg"),
+    ("https://img.example/l.jpg 2e0x, https://img.example/s.jpg 1x", "https://img.example/l.jpg"),
+    ("https://img.example/bad.jpg fn(a, no.jpg 9x, z), https://img.example/good.jpg 1x",
+     "https://img.example/good.jpg"),
 ])
 def test_srcset_picks_the_highest_resolution_candidate_not_the_last(srcset, expected):
     assert to_markdown(f'<img srcset="{srcset}" alt="pic">') == f"![pic]({expected})"
 
 
 def test_srcset_skips_oversized_width_descriptor():
-    wide = "9" * 4301
+    wide = "9" * 5000
     html = f'<img srcset="https://img.example/huge.jpg {wide}w, https://img.example/ok.jpg 800w" alt="pic">'
     assert to_markdown(html) == "![pic](https://img.example/ok.jpg)"
+
+
+def test_an_only_candidate_with_an_oversized_width_is_kept():
+    html = f'<img srcset="https://img.example/a.jpg {"9" * 5000}w" alt="pic">'
+    assert to_markdown(html) == "![pic](https://img.example/a.jpg)"
+
+
+def test_a_placeholder_src_falls_back_to_the_srcset():
+    image = '<img src="data:image/gif;base64,AA" srcset="https://img.example/real.jpg 2x" alt="pic">'
+    assert to_markdown(image) == "![pic](https://img.example/real.jpg)"
+    assert to_markdown(f'<a href="https://example.com/page">{image}</a>') == \
+        "[![pic](https://img.example/real.jpg)](https://example.com/page)"
+
+
+@pytest.mark.parametrize("image", ['<img src="pic.jpg" alt="pic">', '<img srcset="pic.jpg 1x" alt="pic">'])
+def test_an_image_address_is_resolved_against_the_base_once(image):
+    assert to_markdown(image, "articles/page") == "![pic](articles/pic.jpg)"
+    assert to_markdown(f'<a href="page2">{image}</a>', "articles/page") == \
+        "[![pic](articles/pic.jpg)](articles/page2)"
