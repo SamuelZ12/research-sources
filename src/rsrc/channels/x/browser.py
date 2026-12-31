@@ -210,7 +210,8 @@ class Searcher(search.Searcher):
             raise BrowserError("blocked", "Complete the X verification in the Ego Lite page handed to you.")
         if code := data.get("error"):
             if code == "query_id_rejected":
-                raise search.SearchError(f"SearchTimeline ID {query_id} rejected", query_id_rejected=True)
+                raise search.SearchError(f"SearchTimeline ID {query_id} rejected",
+                                         rejected=f"got HTTP {data.get('status', 404)}")
             raise BrowserError(code, self.messages[code])
         records = [search.to_record(tweet) for tweet in data["tweets"]]
         for record in records:

@@ -26,7 +26,7 @@ async ({path, variables, application, features, id}) => {
   if (response.status === 429) return {error: "rate_limited", rate};
   if (response.headers.get("content-type")?.includes("html")) return {error: "blocked"};
   if ([401, 403].includes(response.status)) return {error: "auth_failed"};
-  if (response.status === 404) return {error: "query_id_rejected"};
+  if (response.status === 404) return {error: "query_id_rejected", status: 404};
   if (!response.headers.get("content-type")?.includes("json"))
     return {error: "upstream_error"};
   let doc;
@@ -42,7 +42,7 @@ async ({path, variables, application, features, id}) => {
     if ([200,400,422].includes(response.status) && doc.errors.every(e =>
       e.extensions?.code === "GRAPHQL_VALIDATION_FAILED" ||
       (e.path?.includes("rawQuery") && /must be defined/i.test(e.message))))
-      return {error: "query_id_rejected"};
+      return {error: "query_id_rejected", status: response.status};
     return {error: "blocked"};
   }
   if (!response.ok) return {error: "upstream_error"};

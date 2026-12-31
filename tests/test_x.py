@@ -212,6 +212,14 @@ def test_rate_limit_mid_search_stops_and_keeps_earlier_items(run):
     assert env["meta"]["attempts"][0]["requests"] == 2
 
 
+def test_404_after_a_working_page_keeps_its_posts_and_stops_after_one_retry(run):
+    fake = FakeTransport(x=[(200, load("x_graphql_latest.json")), (404, b""), (404, b"")])
+    code, env, _ = run([*GQL, "q", "--per-window", "40"], fake)
+    assert code == 1 and env["error"]["code"] == "upstream_error" and len(env["items"]) == 20
+    assert env["error"]["message"].startswith("page 2 got HTTP 404 twice; an earlier page worked")
+    assert len(fake.urls) == 3
+
+
 def test_401_is_auth_failed(run):
     fake = FakeTransport(x=[(401, b"")])
     code, env, _ = run([*GQL, "q"], fake)

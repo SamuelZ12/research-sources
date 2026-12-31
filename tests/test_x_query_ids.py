@@ -77,13 +77,16 @@ def test_one_404_after_a_working_page_does_not_claim_every_id_was_rejected(tmp_p
     assert [r["id"] for r in records] == ["1"] and not faults
 
 
-def test_a_rotation_between_pages_falls_through_to_the_other_ids(tmp_path):
+@pytest.mark.parametrize("cap, tried, said", [(None, 2, "twice"), (2, 1, "and --max-requests left no retry")])
+def test_a_404_that_repeats_after_a_working_page_stops_there(tmp_path, cap, tried, said):
     fake = FakeX(working_ids={QUERY_IDS[0]})
-    s = searcher(fake, tmp_path)
+    s = searcher(fake, tmp_path, cap)
     s.page("q")
     fake.working_ids = {QUERY_IDS[1]}
-    s.page("q", cursor="c")
-    assert fake.search_ids()[1:] == [QUERY_IDS[0], QUERY_IDS[0], QUERY_IDS[1]]
+    with pytest.raises(SearchError) as e:
+        s.page("q", cursor="c")
+    assert fake.search_ids() == [QUERY_IDS[0]] * (1 + tried)
+    assert str(e.value) == f"page 2 got HTTP 404 {said}; an earlier page worked with the same query ID ({QUERY_IDS[0]})"
 
 
 def test_all_ids_rejected_explains_the_manual_fix_without_other_requests(tmp_path):
