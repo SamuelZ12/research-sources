@@ -1,6 +1,6 @@
 // Run by `ego-browser nodejs -e` with `const INPUT = {...};` prepended by rsrc.channels.tiktok.
 // INPUT: {action: "search"|"read"|"check", space, pace_ms, block_markers,
-//         url, limit, max_pages (search), id, comments, comment_page, comment_requests (read)}.
+//         url, limit, since, max_pages (search), id, comments, comment_page, comment_requests (read)}.
 // Loads one TikTok page in its own task space, collects TikTok's own API answers as they came,
 // closes the space, and prints one `RSRC_TIKTOK <json>` line. All interpretation happens in Python.
 
@@ -38,12 +38,18 @@ function pageState(markers) {
   };
 }
 
+// A 200 whose body was cut short is no answer (status null); a refusal keeps its status.
 async function getJson(url) {
-  let status = null;
+  let status = null, text;
   try {
     const response = await fetch(url, { credentials: "include" });
     status = response.status;
-    return { status, body: JSON.parse(await response.text()) };
+    text = await response.text();
+  } catch {
+    return { status: status === 200 ? null : status, body: null };
+  }
+  try {
+    return { status, body: JSON.parse(text) };
   } catch {
     return { status, body: null };
   }
@@ -52,11 +58,16 @@ async function getJson(url) {
 // Runs in the page: only whether the answer names a user, and its status, come back to Node.
 // false needs TikTok's signed-out answer; any other shape is null, which Python reports as unread.
 async function accountCheck(url) {
-  let status = null;
+  let status = null, text;
   try {
     const response = await fetch(url, { credentials: "include" });
     status = response.status;
-    const body = JSON.parse(await response.text());
+    text = await response.text();
+  } catch {
+    return { status: status === 200 ? null : status, signed_in: null };
+  }
+  try {
+    const body = JSON.parse(text);
     const data = body && typeof body === "object" ? body.data : null;
     if (status !== 200 || !data || typeof data !== "object") return { status, signed_in: null };
     if (typeof data.username === "string" && data.username) return { status, signed_in: true };
@@ -113,8 +124,10 @@ async function fetchAnswer(page, url) {
 // answers are read from the page's network events, which `page.events()` hands over and clears.
 function searchAnswers(page) {
   const seen = new Map();
+  const sent = new Set();
   const order = [];
   let taken = 0;
+  let lost = false;
   const isSearch = url => {
     try {
       const parsed = new URL(url);
@@ -126,7 +139,10 @@ function searchAnswers(page) {
   async function drain() {
     for (const event of await page.events()) {
       const params = event.params || {};
-      if (event.method === "Network.responseReceived" && isSearch(params.response?.url)) {
+      if (event.method === "Network.requestWillBeSent" && isSearch(params.request?.url)) sent.add(params.requestId);
+      else if (event.method === "Network.loadingFailed" && sent.has(params.requestId) && !seen.has(params.requestId)) {
+        lost ||= !params.canceled;
+      } else if (event.method === "Network.responseReceived" && isSearch(params.response?.url)) {
         seen.set(params.requestId, { status: params.response.status, done: false });
         order.push(params.requestId);
       } else if (["Network.loadingFinished", "Network.loadingFailed"].includes(event.method) && seen.has(params.requestId)) {
@@ -153,7 +169,9 @@ function searchAnswers(page) {
         taken += 1;
         return { status: seen.get(id).status, body: await body(id), blocked: await blocked(page) };
       }
-      if (timedOut) return (await blocked(page)) ? BLOCKED : null;
+      if (timedOut && await blocked(page)) return BLOCKED;
+      // A request that failed counts only now: the page may have sent it again.
+      if (timedOut) return lost ? { status: null, body: null, blocked: false } : null;
       await sleep(250);
     }
   };
@@ -179,7 +197,8 @@ async function search(page) {
     out.search.push(BLOCKED);
     return;
   }
-  const found = () => new Set(out.search.flatMap(a => rows(a.body, "item_list")).filter(usableVideo).map(v => v.id)).size;
+  const found = () => new Set(out.search.flatMap(a => rows(a.body, "item_list")).filter(usableVideo)
+    .filter(v => !(Number.isInteger(v.createTime) && v.createTime < INPUT.since)).map(v => v.id)).size;
   while (out.signed_in && answer && clean(answer) && !answer.blocked && answer.body.has_more &&
          out.search.length < INPUT.max_pages && found() < INPUT.limit) {
     answer = null;

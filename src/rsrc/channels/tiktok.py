@@ -54,6 +54,8 @@ RULES = (
                            "stop TikTok for this session"),
     ("signed_out", "auth_failed", "Ego Lite is not signed in to TikTok; " + SIGN_IN),
     ("missing", "not_found", "TikTok says the video does not exist or is private"),
+    ("unanswered", "network_error", "TikTok did not answer {silent}: the request failed"),
+    ("down", "upstream_error", "TikTok could not answer {down} (HTTP {down_status})"),
     ("unrecognized", "upstream_error", "TikTok answered {what} in a shape rsrc does not recognize "
                                        "(HTTP {status}, status_code {code}); the page may have changed"),
 )
@@ -102,7 +104,9 @@ def run_search(args, ctx) -> dict:
     if not 1 <= args.limit <= MAX_LIMIT:
         return env.usage(CHANNEL, "search", f"--limit must be between 1 and {MAX_LIMIT}, got {args.limit}")
     url = f"{BASE}/search/video?{urlencode({'q': args.query})}"
-    page, failure, attempt = _load(ctx, {"action": "search", "url": url, "limit": args.limit, "max_pages": MAX_PAGES})
+    since = _midnight(args.since) if args.since else None
+    page, failure, attempt = _load(ctx, {"action": "search", "url": url, "limit": args.limit, "since": since,
+                                         "max_pages": MAX_PAGES})
     meta = {"attempts": [attempt], "notes": []}
     if failure:
         return env.envelope(CHANNEL, "search", input_, BACKEND, meta=meta, error=env.error(*failure))
@@ -117,7 +121,6 @@ def run_search(args, ctx) -> dict:
         error = classify(page, what="the search page") or (
             "upstream_error", "TikTok's search page sent no search request within 15 s; the page may have changed")
 
-    since = _midnight(args.since) if args.since else None
     items, seen, old, unreadable = [], set(), 0, 0
     for record in records:
         if isinstance(record, dict) and record.get("isAd") is True:
@@ -140,6 +143,8 @@ def run_search(args, ctx) -> dict:
     if unreadable:
         meta["notes"].append(f"{unreadable} result(s) without a video ID or author skipped")
     if answers and not error and len(items) < args.limit:
+        if old and answers[-1]["body"].get("has_more") and not page.get("stalled"):
+            meta["truncated"] = "request_cap"
         # Otherwise the page had enough results and the notes above say where they went.
         why = ("TikTok loaded no more results after a scroll" if page.get("stalled")
                else "TikTok has no more results" if not answers[-1]["body"].get("has_more")
@@ -212,7 +217,8 @@ def run_read(args, ctx) -> dict:
                else "TikTok sent no new comment cursor")
         meta["notes"].append(f"{len(comments)} of --comments {args.comments}: {why}")
 
-    video["raw"]["transcript"] = _transcript(ctx, record, args.words, meta, skip=error is not None)
+    stopped = error is not None and error[0] in ("rate_limited", "blocked", "auth_failed")
+    video["raw"]["transcript"] = _transcript(ctx, record, args.words, meta, skip=stopped)
     if error:
         attempt["outcome"] = error[0]
     return env.envelope(CHANNEL, "read", input_, BACKEND, [video, *comments], meta=meta,
@@ -246,6 +252,11 @@ def classify(page: dict, answer: dict | None = None, kind: str | None = None,
         body = answer.get("body")
         code = status_code(body)
     shown = answer if answer is not None else page
+    checked = {what: shown.get("status")}
+    if page.get("signed_in") is not True:
+        checked["the account check"] = page.get("account_status")
+    down = next((name for name, s in checked.items() if isinstance(s, int) and s >= 500), None)
+    silent = next((name for name, s in checked.items() if s is None), None)
     facts = {
         "rate_limited": 429 in statuses,
         # A captcha seen while the account check came back unread is a block, not an unread answer.
@@ -253,13 +264,16 @@ def classify(page: dict, answer: dict | None = None, kind: str | None = None,
             page.get("blocked") is True and page.get("signed_in") is not True),
         "signed_out": page.get("signed_in") is False or 401 in statuses,
         "missing": answer is not None and can_be_missing and (code in MISSING_CODES or answer.get("status") == 404),
+        "unanswered": not down and silent is not None and (answer is not None or page.get("status") == 200),
+        "down": down is not None,
         "unrecognized": page.get("signed_in") is not True or answer is None and _failed(page.get("status")) or answer is not None and not (
             answer.get("status") == 200 and code == 0 and shape(body)),
     }
     status = answer.get("status") if answer is not None else page.get("account_status")
     for fact, error, message in RULES:
         if facts[fact]:
-            return error, message.format(what=what, status=status, code=code)
+            return error, message.format(what=what, status=status, code=code, silent=silent,
+                                         down=down, down_status=checked.get(down))
     return None
 
 

@@ -76,7 +76,7 @@ async function search(page) {
     if (!Array.isArray(items) || !items.length) return;
     for (const item of items) {
       if (!item?.code) return;
-      codes.add(item.code);
+      if (!(item.taken_at < INPUT.since)) codes.add(item.code);
     }
   }
   if (codes.size >= INPUT.limit) return;
@@ -136,6 +136,7 @@ async function read(page) {
     cursors.add(cursor);
     query.set("min_id", cursor);
   }
+  out.capped = ids.size < INPUT.comments;
 }
 
 const task = await taskSpace(INPUT.space);
@@ -151,7 +152,7 @@ try {
 } finally {
   await task.finish({ keep: [] });
 }
-const fields = ["requests", "status", "path", "rate_limited", "blocked", "signed_in", "stalled", "search", "body", "data",
+const fields = ["requests", "status", "path", "rate_limited", "blocked", "signed_in", "stalled", "capped", "search", "body", "data",
   "xdt_viewer", "user", "id", GRID, "edges", "node", "__typename", "items", "page_info", "has_next_page", "pk", "code",
   "taken_at", "username", "caption", "text", "like_count", "comment_count", "view_count", "play_count",
   "product_type", "media_type", "like_and_view_counts_disabled", "info", "comments", "comments_disabled",

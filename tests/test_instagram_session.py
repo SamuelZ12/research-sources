@@ -21,6 +21,7 @@ def search(capsys):
             request = json.loads(argv[3].splitlines()[0].removeprefix("const INPUT = ").removesuffix(";"))
             assert request["url"] == "https://www.instagram.com/explore/search/keyword/?q=desk+%26+chair"
             assert request["pace_ms"] >= 1500
+            run.since = request.get("since")
             page = {"status": 200, "signed_in": True, "search": [{"status": 200, "body": r} for r in results], **state}
             return proc.Result(0, "", "RSRC_INSTAGRAM " + json.dumps(page))
 
@@ -65,6 +66,19 @@ def test_since_and_hidden_counts(search, recorded):
     assert [item["id"] for item in out["items"]] == ["Dg8tbyxBb_Y", "DhBKL64IeCO"]
     assert out["items"][0]["engagement"] == {"comments": 10}
     assert "4 post(s) published before --since dropped" in out["meta"]["notes"]
+
+
+def test_since_reaches_the_page_and_a_cut_short_window_is_marked(search, recorded):
+    out = search(recorded["search"], "--since", "2026-12-25")
+    assert out["items"] == [] and out["meta"]["truncated"] == "request_cap"
+    assert search.since == 1798156800  # 2026-12-25T00:00:00Z
+    recorded["search"][-1]["data"][GRID]["page_info"]["has_next_page"] = False
+    assert search(recorded["search"], "--since", "2026-12-25")["meta"]["truncated"] is None
+
+
+def test_challenge_after_the_scroll_keeps_the_first_page(search, recorded):
+    out = search(recorded["search"][:1], "--limit", "48", path="/challenge/", blocked=True)
+    assert out["error"]["code"] == "blocked" and len(out["items"]) == 3
 
 
 @pytest.mark.parametrize("state,code", [

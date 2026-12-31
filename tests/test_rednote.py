@@ -69,6 +69,26 @@ def test_search(run, page):
     assert run([*SEARCH, "--limit", "1"])[0]["items"] == [dict(video, url=video["url"].replace("rednote", "xiaohongshu"))]
 
 
+def test_search_tells_the_page_since(run):
+    assert run([*SEARCH, "--since", "2026-12-06"])[1]["since"] == 1796515200  # 2026-12-06T00:00:00Z
+    assert run(SEARCH)[1]["since"] is None
+
+
+@pytest.mark.parametrize("kind", ["hot_query", "rec_query"])
+@pytest.mark.parametrize("place", [0, 1])
+def test_search_skips_rows_of_suggested_searches(run, page, kind, place):
+    whole = run(SEARCH)[0]["items"]
+    page["search"][0]["body"]["data"]["items"].insert(place, {"id": "suggestions", "model_type": kind})
+    assert run(SEARCH)[0]["items"] == whole
+
+
+def test_outage_is_not_a_changed_page(run, page):
+    page["search"], page["failures"] = [], [{"kind": "search", "status": 502, "body": {}}]
+    error = run(SEARCH, 1)[0]["error"]
+    assert error["code"] == "upstream_error" and "HTTP 502" in error["message"]
+    assert "may have changed" not in error["message"]
+
+
 @pytest.mark.parametrize("sort,label,tag", [("general", "综合", None), ("latest", "最新", "time_descending"),
                                             ("likes", "最多点赞", None), ("comments", "最多评论", None),
                                             ("saves", "最多收藏", None)])
@@ -244,3 +264,13 @@ def test_read_hint_requires_the_full_url(run, page):
     assert "help" not in out["meta"]
     out, _ = run([*SEARCH, "--limit", "1", "--fields", "url,title"])
     assert out["meta"]["help"] == ['rsrc rednote read "<url>"']
+
+
+def test_brief_keeps_inline_replies(run):
+    whole, _ = run(READ)
+    brief, _ = run([*READ, "--brief"])
+    replies = [[reply["text"] for reply in item["raw"].get("replies", [])] for item in whole["items"]]
+    assert any(replies)
+    assert [[reply["text"] for reply in item["raw"].get("replies", [])] for item in brief["items"]] == replies
+    reply = next(item["raw"]["replies"][0] for item in brief["items"] if item["raw"].get("replies"))
+    assert reply["author"] and reply["raw"] == {"kind": "reply"} and "url" not in reply

@@ -117,6 +117,18 @@ def test_search_limit_caps_the_videos(rsrc):
     assert out["meta"]["notes"] == []
 
 
+def test_search_tells_the_page_since_and_marks_a_cut_short_window(rsrc):
+    pages = [ok(page_of(f"7{n}00000000000000000", 1)) for n in range(3)]
+    code, out, calls = rsrc(["search", "claude", "--since", "2026-12-25"], search_page(*pages))
+    assert calls[0][1]["since"] == 1798156800  # 2026-12-25T00:00:00Z
+    assert code == 66 and out["items"] == [] and out["meta"]["truncated"] == "request_cap"
+    assert "0 of --limit 12: stopped after 3 result pages" in out["meta"]["notes"]
+
+    # With nothing left to read, the empty window is the whole answer.
+    code, out, _ = rsrc(["search", "claude", "--since", "2026-12-25"], search_page(ok(page_of("7000000000000000000", 0))))
+    assert code == 66 and out["meta"]["truncated"] is None
+
+
 @pytest.mark.parametrize("limit", ["0", "37"])
 def test_search_limit_range(rsrc, limit):
     code, out, calls = rsrc(["search", "claude", "--limit", limit])
@@ -338,6 +350,29 @@ def test_comments_without_a_list_end_the_list_only_when_has_more_is_0(rsrc):
     code, out, _ = rsrc(["read", VIDEO_ID], read_page(comments=[ok({"status_code": 0, "has_more": 0})]))
     assert code == 0 and len(out["items"]) == 1
     assert "0 of --comments 20: TikTok listed no more top-level comments" in out["meta"]["notes"]
+
+
+@pytest.mark.parametrize("failed, code, said", [
+    ({"status": None, "body": None, "blocked": False}, "network_error", "did not answer"),
+    ({"status": 502, "body": None, "blocked": False}, "upstream_error", "HTTP 502"),
+], ids=["dropped connection", "502"])
+def test_an_outage_is_not_a_changed_page(rsrc, failed, code, said):
+    _, out, _ = rsrc(["read", VIDEO_ID], read_page(detail=failed))
+    assert out["error"]["code"] == code and said in out["error"]["message"]
+    assert "may have changed" not in out["error"]["message"]
+
+    # The captions come from another server, so a comment outage does not cost the transcript.
+    _, out, _ = rsrc(["read", VIDEO_ID], read_page(comments=[failed]))
+    assert out["error"]["code"] == code and "may have changed" not in out["error"]["message"]
+    assert out["items"][0]["raw"]["transcript"]["status"] == "ok"
+
+
+@pytest.mark.parametrize("account, code", [(None, "network_error"), (502, "upstream_error")])
+def test_an_unanswered_account_check_is_not_a_changed_page(rsrc, account, code):
+    _, out, _ = rsrc(["search", "claude"], search_page(signed_in=None, account_status=account))
+    assert out["error"]["code"] == code and "the account check" in out["error"]["message"]
+    _, out, _ = rsrc(["read", VIDEO_ID], {**SIGNED_IN, "signed_in": None, "account_status": account})
+    assert out["error"]["code"] == code and "may have changed" not in out["error"]["message"]
 
 
 def test_comments_naming_another_video_are_dropped(rsrc):

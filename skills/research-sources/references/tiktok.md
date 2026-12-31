@@ -9,7 +9,7 @@
 - Each item is one video (`raw.kind: video`): its URL, the author's handle, the publish time, the caption in `text`, and views, likes, comments, shares and saves in `engagement`.
 - `raw` has the author's display name (`nickname`), `verified`, `duration` in seconds, the caption's `language`, and `captions`, which says whether the video has a caption track.
 - Ads are dropped.
-- TikTok's web search has no date filter. `--since` drops older videos after they arrive, and `meta.notes` says how many. Fewer than `--limit` can remain.
+- TikTok's web search has no date filter. `--since` drops older videos after they arrive, reads on past them within the page limit, and `meta.notes` says how many. Fewer than `--limit` can remain. `meta.truncated` is `request_cap` if TikTok still had more.
 - Search returns no transcripts or comments. Use `tiktok read` on the videos you choose.
 
 ## Read

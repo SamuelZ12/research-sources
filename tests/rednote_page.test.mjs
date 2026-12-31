@@ -154,6 +154,27 @@ test("search waits for both pages before scrolling, with two scrolls at most", a
   assert.deepEqual((await run(search, { first: {}, wheel: true })).out.search, []);
 });
 
+test("search scrolls past notes older than since", async () => {
+  const notes = fixture.search_page1.data.items.filter(row => row.model_type === "note");
+  const times = notes.map(row => parseInt(row.id.slice(0, 8), 16));
+  const at = since => run({ ...search, limit: notes.length, since }, { wheel: true });
+  assert.deepEqual((await at(Math.min(...times))).actions, ["load", "type"]);
+  assert.deepEqual((await at(Math.max(...times) + 1)).actions, ["load", "type", "wheel"]);
+});
+
+test("an unreadable answer is a failure only when its status is a server error", async () => {
+  for (const [status, recorded] of [[502, 1], [200, 0]]) {
+    const { out } = await run(search, { first: {}, status, wheel: true });
+    assert.equal(out.failures?.length ?? 0, recorded, `HTTP ${status}`);
+  }
+});
+
+test("a malformed ID past the limit does not end the search", async () => {
+  const first = structuredClone(fixture.search_page1);
+  first.data.items.push({ model_type: "note", id: 7 });
+  assert.equal((await run({ ...search, limit: 1 }, { first })).out.search[0].body.data.items.at(-1).id, 7);
+});
+
 test("sort excludes delayed general responses and requires the known latest POST tag", async () => {
   for (const [sort, label, tag] of [["latest", "最新", "time_descending"], ["saves", "最多收藏", null]]) {
     const { out, actions } = await run({ ...search, sort, label, tag });

@@ -65,6 +65,34 @@ test("one wheel for two search answers, ignoring unrelated GraphQL", async () =>
   assert.deepEqual((await run({ ...search, limit: 3 })).calls, [search.url]);
 });
 
+test("search scrolls past posts older than since", async () => {
+  const since = 1_796_083_200;
+  const results = structuredClone(fixture.search);
+  const date = (n, taken_at) => {
+    for (const item of results[n].data.xdt_fbsearch__top_serp_graphql.edges[0].node.items) item.taken_at = taken_at;
+  };
+  date(0, since - 1);
+  assert.deepEqual((await run({ ...search, limit: 3, since }, { results })).calls, [search.url, "wheel"]);
+  date(0, since);
+  assert.deepEqual((await run({ ...search, limit: 3, since }, { results })).calls, [search.url]);
+});
+
+test("read reports its own page limit, not the end of the comments", async () => {
+  let n = 0;
+  const pages = endless => ({ fetch(url) {
+    const body = url === info ? fixture.info : structuredClone(fixture.comments);
+    if (url !== info) {
+      body.comments = [{ ...body.comments[0], pk: String(++n) }];
+      body.next_min_id = endless ? "cursor" + n : null;
+    }
+    return { status: 200, url: origin + url, text: () => JSON.stringify(body) };
+  } });
+  const cut = (await run({ ...read, comments: 100 }, pages(true))).out;
+  assert.deepEqual([cut.comments.length, cut.capped], [10, true]);
+  assert.ok(!(await run({ ...read, comments: 100 }, pages(false))).out.capped);
+  assert.ok(!(await run({ ...read, comments: 10 }, pages(true))).out.capped);
+});
+
 test("redirects, missing viewer and rate limits stop before a wheel", async () => {
   for (const path of ["/auth_platform/recaptcha/", "/challenge/", "/accounts/login/"]) {
     const { out, calls } = await run(search, { path });

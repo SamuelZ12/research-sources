@@ -15,8 +15,13 @@ RULES = (
     ("rate_limited", "rate_limited", "Instagram rate-limited the session. Stop Instagram for this session."),
     ("blocked", "blocked", "Instagram showed a challenge or refused access. Stop Instagram for this session."),
     ("signed_out", "auth_failed", "Sign in to Instagram in Ego Lite before searching or reading comments."),
+    ("unanswered", "network_error", "Instagram did not answer: the request failed."),
+    ("down", "upstream_error", "Instagram answered with a server error."),
     ("unrecognized", *UNRECOGNIZED),
 )
+COMMENT_PAGES = 10  # the page script's limit
+# Each saved answer is judged as the page was when it came: a later challenge does not undo it.
+READY = {"signed_in": True}
 
 
 def _load(ctx, action, **inputs):
@@ -35,6 +40,8 @@ def classify(page, answer=None):
             path.startswith(("/auth_platform/recaptcha/", "/challenge/")) for path in paths),
         "signed_out": 401 in statuses or page.get("signed_in") is False or any(
             path.startswith("/accounts/login/") for path in paths),
+        "unanswered": answer is not None and answer.get("status") is None,
+        "down": any(type(status) is int and status >= 500 for status in statuses),
         "unrecognized": page.get("signed_in") is not True or any(status not in (None, 200) for status in statuses),
     }
     if answer is not None:
@@ -111,22 +118,24 @@ def search(args, ctx):
     since = args.since.isoformat() if args.since else None
     inputs = {"query": args.query, "limit": args.limit, "since": since}
     url = f"{BASE}/explore/search/keyword/?{urlencode({'q': args.query})}"
-    page, failure, attempt = _load(ctx, "search", url=url, limit=args.limit)
-    notes, posts = [], {}
+    page, failure, attempt = _load(ctx, "search", url=url, limit=args.limit, since=since and int(
+        datetime(args.since.year, args.since.month, args.since.day, tzinfo=timezone.utc).timestamp()))
+    notes, posts, truncated = [], {}, None
     if not failure:
         answers = page.get("search")
         try:
             if not answers:
                 failure = classify(page) or UNRECOGNIZED
             for answer in answers or []:
-                failure = classify(page, answer)
+                failure = classify(READY, answer) and classify(page, answer)
                 if failure:
                     break
                 rows, more = _posts(answer["body"])
                 for post in rows:
                     posts.setdefault(post["id"], post)
+            failure = failure or classify(page)
         except INVALID:
-            failure = UNRECOGNIZED
+            failure = classify(page) or UNRECOGNIZED
     items = [p for p in posts.values() if not since or p["published_at"] >= since]
     if dropped := len(posts) - len(items):
         notes.append(f"{dropped} post(s) published before --since dropped")
@@ -136,10 +145,12 @@ def search(args, ctx):
         why = ("Instagram loaded no more results after a scroll" if page.get("stalled")
                else "Instagram has no more results" if not more
                else "stopped after 2 result pages" if len(answers) >= 2 else None)
+        if dropped and more and not page.get("stalled"):
+            truncated = "request_cap"
         if why:
             notes.append(f"{len(items)} of --limit {args.limit}: {why}")
     return env.envelope("instagram", "search", inputs, ego_page.BACKEND, items[:args.limit],
-                        meta={"attempts": [attempt], "notes": notes}, error=env.error(*failure) if failure else None)
+                        meta={"attempts": [attempt], "notes": notes, "truncated": truncated}, error=env.error(*failure) if failure else None)
 
 
 def probe(ctx):
@@ -170,7 +181,7 @@ def _comment(row, post, pk):
 
 def _read_answers(page, post, pk, comments):
     info = page.get("info")
-    failure = classify(page, info)
+    failure = classify(page) if info is None else classify(READY, info) and classify(page, info)
     if failure:
         return failure
     if not info or info["body"].get("status") != "ok":
@@ -180,11 +191,11 @@ def _read_answers(page, post, pk, comments):
         return "url_mismatch", "Instagram returned details for another post."
     post.update(published_at=_utc(row["taken_at"]), engagement=_engagement(row))
     if row.get("comments_disabled") is True:
-        return None
+        return classify(page)
     if not page.get("comments"):
-        return UNRECOGNIZED
+        return classify(page) or UNRECOGNIZED
     for answer in page["comments"]:
-        failure = classify(page, answer)
+        failure = classify(READY, answer) and classify(page, answer)
         if failure:
             return failure
         body = answer["body"]
@@ -193,7 +204,7 @@ def _read_answers(page, post, pk, comments):
         for row in body["comments"]:
             comment = _comment(row, post, pk)
             comments.setdefault(comment["id"], comment)
-    return None
+    return classify(page)
 
 
 def enrich(ctx, items, requested, attempts, notes):
@@ -207,14 +218,18 @@ def enrich(ctx, items, requested, attempts, notes):
         try:
             failure = _read_answers(page, post, pk, comments)
         except INVALID:
-            failure = UNRECOGNIZED
+            failure = classify(page) or UNRECOGNIZED
     items.extend(list(comments.values())[:limit])
     if failure:
         attempt["outcome"] = failure[0]
         if requested is None and failure[0] in ("auth_failed", "blocked"):
-            notes.append("Comments need an Instagram login in Ego Lite. " + failure[1])
+            signed_in = failure[0] == "blocked" and page.get("signed_in") is True
+            notes.append((f"{min(len(comments), limit)} of --comments {limit}: " if signed_in
+                          else "Comments need an Instagram login in Ego Lite. ") + failure[1])
             return None
         return env.error(*failure)
     if len(comments) < limit:
-        notes.append(f"{len(comments)} of --comments {limit}: Instagram returned fewer top-level comments")
+        why = (f"stopped after {COMMENT_PAGES} comment pages" if page.get("capped")
+               else "Instagram returned fewer top-level comments")
+        notes.append(f"{len(comments)} of --comments {limit}: {why}")
     return None

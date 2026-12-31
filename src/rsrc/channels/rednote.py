@@ -32,6 +32,7 @@ RULES = (
     ("blocked", "blocked", "RedNote refused the request ({detail}); stop RedNote for this session"),
     ("guest", "auth_failed", "sign in to RedNote in Ego Lite, then rerun"),
     ("missing", "not_found", "RedNote did not find the note or it is private"),
+    ("down", "upstream_error", "RedNote could not answer the {kind} request (HTTP {status})"),
     ("unknown", "upstream_error", "RedNote returned an unreadable {kind} answer ({detail}); the page may have changed"),
 )
 
@@ -57,7 +58,8 @@ def run_search(args, ctx):
     label, tag = SORTS[args.sort]
     inputs = dict(query=args.query, limit=args.limit, sort=args.sort, since=args.since.isoformat() if args.since else None)
     return _run(ctx, inputs, dict(action="search", query=args.query, limit=args.limit, sort=args.sort,
-                                  label=label, tag=tag, search_pages=SEARCH_PAGES))
+                                  label=label, tag=tag, search_pages=SEARCH_PAGES, since=args.since and int(datetime(
+                                      args.since.year, args.since.month, args.since.day, tzinfo=timezone.utc).timestamp())))
 
 
 def run_read(args, ctx):
@@ -100,12 +102,13 @@ def _answer(kind, answer, page=None):
                    or status in REFUSALS or code in BLOCK_CODES,
         "guest": page.get("signed_in") is False or data.get("guest") is True or code in AUTH_CODES,
         "missing": kind == "feed" and (code in MISSING_CODES or (code == 0 and data.get("items") == [])),
+        "down": type(status) is int and status >= 500,
         "unknown": ((page and page.get("signed_in") is not True) or status != 200 or type(code) is not int or code != 0
                     or body.get("success") is False),
     }
     for fact, error, message in RULES:
         if facts[fact]:
-            raise _Failure(error, message.format(kind=kind, detail=detail))
+            raise _Failure(error, message.format(kind=kind, detail=detail, status=status))
     return data
 
 
@@ -190,7 +193,7 @@ def _search(page, origin, inputs, items, meta):
             if len(items) == inputs["limit"]:
                 break
             row = _object(row)
-            if row.get("model_type") == "hot_query":
+            if row.get("model_type") in ("hot_query", "rec_query"):
                 continue
             item = _note(origin, row, row.get("xsec_token"), search=True)
             if item["id"] in seen:

@@ -57,11 +57,12 @@ async function collect(page, requestId, { kind, url, status }) {
   try {
     const result = await page.cdp("Network.getResponseBody", { requestId });
     body = JSON.parse(result.base64Encoded ? Buffer.from(result.body, "base64").toString() : result.body);
-  } catch {
-    // Each route also produces a preflight-like response with no readable body.
-    return;
+  } catch {}
+  if (body?.code === undefined) {
+    // Each route also produces a preflight-like response with no readable body. Only a server error counts.
+    if (status < 500) return;
+    body = {};
   }
-  if (body?.code === undefined) return;
   const post = posts.get(requestId);
   const relevant = requested(kind, url, post, requestId);
   const stop = INPUT.stop_codes.includes(body.code) || body.data?.guest === true;
@@ -201,8 +202,10 @@ async function search(page) {
     if (!await wait(page, first)) return;
   }
   const data = out.search[0].body.data;
+  // A note's ID starts with its publish time. Notes older than --since do not count toward the limit.
+  const wanted = row => row?.model_type === "note" && !(parseInt(String(row.id).slice(0, 8), 16) < INPUT.since);
   if (!data?.has_more || !Array.isArray(data.items) ||
-      new Set(data.items.filter(row => row?.model_type === "note").map(row => row.id)).size >= INPUT.limit) return;
+      new Set(data.items.filter(wanted).map(row => row.id)).size >= INPUT.limit) return;
   const second = () => out.search.length === INPUT.search_pages;
   if (await wait(page, second, 2000) || out.failures || out.blocked) return;
   for (let i = 0; i < 2; i++) {
