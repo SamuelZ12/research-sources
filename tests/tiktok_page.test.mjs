@@ -11,7 +11,7 @@ const SENTINEL = "viewer-handle-sentinel";
 const ACCOUNT = { data: { username: SENTINEL, user_id: "1" }, message: "success" };
 const SIGNED_OUT = { data: { description: "session expired, please sign in again", error_code: 13, name: "session_expired" }, message: "error" };
 const SEARCH = { action: "search", url: SEARCH_URL, limit: 36, max_pages: 3 };
-const READ = { action: "read", id: VIDEO, comments: 20, comment_page: 20, comment_requests: 2 };
+const READ = { action: "read", url: `https://www.tiktok.com/@creator1/video/${VIDEO}`, id: VIDEO, comments: 20, comment_page: 20, comment_requests: 2 };
 
 // One result page: the recorded items (one ad, three videos) under ids of page `n`.
 function searchPage(n, hasMore, ids) {
@@ -26,7 +26,7 @@ const commentPages = { 0: recorded.comments[0], [recorded.comments[0].cursor]: r
 //   captcha: "load" | "account" | "scroll": a captcha appears then, in place of any search answer.
 async function run(input, { account = ACCOUNT, results = pages(3), searchStatus = 200, wheelLoads = true,
   captcha: captchaAt, title = "TikTok - Make Your Day", gotoError, otherHost, detail = recorded.detail,
-  failBody, failStatus = 429, lost, comments = commentPages } = {}) {
+  failBody, failStatus = 429, lost, cutOff, nextLost, wheelError, comments = commentPages } = {}) {
   let clock = 1_000_000;
   let captcha = captchaAt === "load";
   let served = 0;
@@ -45,6 +45,10 @@ async function run(input, { account = ACCOUNT, results = pages(3), searchStatus 
         { method: "Network.loadingFailed", params: { requestId, canceled: lost === "canceled" } });
       if (lost !== "resent") return;
     }
+    if (cutOff && served === 0) queued.push(
+      { method: "Network.responseReceived", params: { requestId: "cut", response: {
+        url: "https://www.tiktok.com/api/search/item/full/?aid=1988", status: 200 } } },
+      { method: "Network.loadingFailed", params: { requestId: "cut" } });
     if (otherHost) queued.push({ method: "Network.responseReceived", params: { requestId: "elsewhere", response: {
       url: "https://evil.example/api/search/item/full/?aid=1988", status: 429 } } });
     queued.push(
@@ -56,6 +60,9 @@ async function run(input, { account = ACCOUNT, results = pages(3), searchStatus 
         url: "https://www.tiktok.com/api/search/general/preview/?aid=1988", status: 200 } } },
       { method: "Network.loadingFinished", params: { requestId } },
     );
+    if (nextLost) queued.push(
+      { method: "Network.requestWillBeSent", params: { requestId: "next", request: { url: "https://www.tiktok.com/api/search/item/full/" } } },
+      { method: "Network.loadingFailed", params: { requestId: "next" } });
     served += 1;
   };
   const scrolled = () => {
@@ -71,8 +78,7 @@ async function run(input, { account = ACCOUNT, results = pages(3), searchStatus 
     if (path === "/passport/web/account/info/") {
       body = account;
       if (captchaAt === "account") captcha = true;
-    } else if (path === "/api/item/detail/") body = detail;
-    else if (path === "/api/comment/list/") {
+    } else if (path === "/api/comment/list/") {
       const query = new URL(url, "https://www.tiktok.com").searchParams;
       log.push(["count", query.get("count")]);
       cursors.push(query.get("cursor"));
@@ -81,7 +87,7 @@ async function run(input, { account = ACCOUNT, results = pages(3), searchStatus 
     if (failBody === path) {
       return { status: failStatus, text: async () => { throw new Error("stream reset"); } };
     }
-    return { status, text: async () => JSON.stringify(body) };
+    return { status, text: async () => body === "" ? "" : JSON.stringify(body) };
   };
   const page = {
     async cdp(method, params) {
@@ -109,6 +115,7 @@ async function run(input, { account = ACCOUNT, results = pages(3), searchStatus 
       async move() {},
       async wheel(dx, dy) {
         log.push(["wheel", dy, clock]);
+        if (wheelError) throw wheelError;
         if (wheelLoads) scrolled();
       },
     },
@@ -117,6 +124,9 @@ async function run(input, { account = ACCOUNT, results = pages(3), searchStatus 
                  async finish(options) { assert.equal(options.keep.length, 0); finished.push(true); } };
   const document = {
     title,
+    // The page's own data also describes the viewer, which must not leave the page.
+    getElementById: id => input.action === "read" && detail && id === "__UNIVERSAL_DATA_FOR_REHYDRATION__" ? { textContent: JSON.stringify({
+      __DEFAULT_SCOPE__: { "webapp.app-context": { user: { uniqueId: SENTINEL } }, "webapp.video-detail": detail } }) } : null,
     documentElement: { scrollHeight: 9000 },
     querySelector: selector => (captcha && selector.includes("captcha") ? {} : null),
   };
@@ -243,7 +253,7 @@ test("a captcha during the account check stops search and read before another re
   assert.deepEqual(kinds(log), ["goto", "fetch"]);
   ({ output, log } = await run(READ, { captcha: "account" }));
   assert.equal(output.blocked, true);
-  assert.ok(!fetched(log, "/api/item/detail/"));
+  assert.ok(!fetched(log, "/api/comment/list/"));
   ({ output } = await run({ action: "check" }, { captcha: "account" }));
   assert.equal(output.blocked, true);
 });
@@ -257,9 +267,13 @@ test("a block phrase in the title is a block unless the search query holds it", 
   ({ output } = await run(SEARCH, { title }));
   assert.equal(output.blocked, true);
   assert.deepEqual(output.search, []);
-  ({ output } = await run(READ, { title }));
+  ({ output } = await run(READ, { title, detail: null }));
   assert.equal(output.blocked, true);
   assert.equal(output.detail, undefined);
+  // A video whose caption holds the phrase still has its details in the page.
+  ({ output } = await run(READ, { title }));
+  assert.equal(output.blocked, false);
+  assert.equal(output.comments.length, 2);
 });
 
 test("signed_in is false only for TikTok's signed-out answer", async () => {
@@ -272,14 +286,14 @@ test("signed_in is false only for TikTok's signed-out answer", async () => {
 });
 
 test("a failed body read keeps the HTTP status", async () => {
-  const { output, log } = await run(READ, { failBody: "/api/item/detail/" });
-  assert.deepEqual(output.detail, { status: 429, body: null, blocked: false });
-  assert.ok(!fetched(log, "/api/comment/list/"));
+  const { output, log } = await run(READ, { failBody: "/api/comment/list/" });
+  assert.deepEqual(output.comments, [{ status: 429, body: null, blocked: false }]);
+  assert.equal(count(log, "fetch"), 2);
 });
 
 test("a 200 whose body was cut short is no answer", async () => {
-  let { output } = await run(READ, { failBody: "/api/item/detail/", failStatus: 200 });
-  assert.deepEqual(output.detail, { status: null, body: null, blocked: false });
+  let { output } = await run(READ, { failBody: "/api/comment/list/", failStatus: 200 });
+  assert.deepEqual(output.comments, [{ status: null, body: null, blocked: false }]);
   ({ output } = await run({ action: "check" }, { failBody: "/passport/web/account/info/", failStatus: 200 }));
   assert.deepEqual([output.signed_in, output.account_status], [null, null]);
 });
@@ -295,11 +309,32 @@ test("a dropped search request that was sent again does not fail later pages", a
   assert.equal(output.stalled, true);
 });
 
-test("read fetches details and pages comments by each cursor TikTok sends", async () => {
+test("an empty 200 is marked as one", async () => {
+  const { output } = await run(READ, { comments: { 0: "" } });
+  assert.deepEqual(output.comments, [{ status: 200, body: null, empty: true, blocked: false }]);
+});
+
+test("a search answer cut off after its headers gives way to the one sent again", async () => {
+  const { output } = await run(SEARCH, { cutOff: true });
+  assert.deepEqual(output.search.map(answer => answer.body), pages(3));
+});
+
+test("a next-page request that fails with the answer before it is not a stall", async () => {
+  const { output } = await run(SEARCH, { nextLost: true, results: [{ ...pages(1)[0], has_more: 1 }] });
+  assert.deepEqual(output.search.map(answer => answer.status), [200, null]);
+  assert.equal(output.stalled, undefined);
+});
+
+test("a tab that fails on a later scroll keeps the pages already read", async () => {
+  const { output } = await run(SEARCH, { wheelError: new Error("tab closed") });
+  assert.deepEqual(output.search.map(answer => answer.status), [200, null]);
+});
+
+test("read takes details from the page and pages comments by each cursor TikTok sends", async () => {
   const { output, log, cursors } = await run({ ...READ, comment_page: 7 });
   assert.deepEqual(actions(log).map(([kind, url]) => [kind, url]), [
-    ["goto", "https://www.tiktok.com/explore"], ["fetch", "/passport/web/account/info/"],
-    ["fetch", "/api/item/detail/"], ["fetch", "/api/comment/list/"], ["fetch", "/api/comment/list/"]]);
+    ["goto", READ.url], ["fetch", "/passport/web/account/info/"],
+    ["fetch", "/api/comment/list/"], ["fetch", "/api/comment/list/"]]);
   paced(log);
   assert.deepEqual(cursors, ["0", String(recorded.comments[0].cursor)]);
   assert.deepEqual(log.filter(([kind]) => kind === "count").map(([, value]) => value), ["7", "7"]);
@@ -344,10 +379,16 @@ test("a comment page without a list ends the paging", async () => {
   assert.deepEqual(cursors, ["0"]);
 });
 
-test("comments start only after a successful answer with the asked video", async () => {
-  const other = { ...recorded.detail, itemInfo: { itemStruct: { ...recorded.detail.itemInfo.itemStruct, id: "7000000000000000000" } } };
-  const authorless = { ...recorded.detail, itemInfo: { itemStruct: { ...recorded.detail.itemInfo.itemStruct, author: {} } } };
-  for (const detail of [authorless, {}, { status_msg: "" }, { itemInfo: recorded.detail.itemInfo }, { ...recorded.detail, statusCode: 0, status_code: 10204 }, { statusCode: 0, status_code: 0 }, other]) {
+test("comments are read without readable details, but not for a missing or another video", async () => {
+  const item = recorded.detail.itemInfo.itemStruct;
+  const authorless = { ...recorded.detail, itemInfo: { itemStruct: { ...item, author: {} } } };
+  for (const detail of [null, {}, authorless]) {
+    const { output, log } = await run(READ, { detail });
+    assert.deepEqual(output.detail.body, detail);
+    assert.ok(fetched(log, "/api/comment/list/"), JSON.stringify(detail)?.slice(0, 80));
+  }
+  const other = { ...recorded.detail, itemInfo: { itemStruct: { ...item, id: "7000000000000000000" } } };
+  for (const detail of [other, { statusCode: 10204, statusMsg: "" }, { ...recorded.detail, status_code: 10204 }]) {
     const { log } = await run(READ, { detail });
     assert.ok(!fetched(log, "/api/comment/list/"), JSON.stringify(detail).slice(0, 80));
   }
@@ -357,7 +398,7 @@ test("a signed-out session reads nothing past the account check", async () => {
   const { output, log } = await run(READ, { account: SIGNED_OUT });
   assert.equal(output.signed_in, false);
   assert.equal(output.detail, undefined);
-  assert.ok(!fetched(log, "/api/item/detail/"));
+  assert.ok(!fetched(log, "/api/comment/list/"));
 });
 
 test("check loads /explore and reports only whether TikTok is signed in", async () => {

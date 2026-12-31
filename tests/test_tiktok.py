@@ -11,7 +11,7 @@ FIX = Path(__file__).parent / "fixtures"
 RECORDED = json.loads((FIX / "tiktok.json").read_text(encoding="utf-8"))
 CAPTION = (FIX / "tiktok_caption.vtt").read_bytes()
 VIDEO_ID = "7706642712296000781"
-VIDEO_URL = f"https://www.tiktok.com/@murphmaxxing/video/{VIDEO_ID}"
+VIDEO_URL = f"https://www.tiktok.com/@creator1/video/{VIDEO_ID}"
 SIGNED_IN = {"status": 200, "blocked": False, "signed_in": True, "account_status": 200, "requests": 3}
 
 
@@ -78,8 +78,8 @@ def test_short_links_are_refused_without_a_request(rsrc, value):
 
 
 @pytest.mark.parametrize("value", [
-    "https://www.tiktok.com/@murphmaxxing", f"https://www.youtube.com/watch?v={VIDEO_ID}", "123",
-    f"https://www.tiktok.com/@murphmaxxing/photo/{VIDEO_ID}", f"ftp://www.tiktok.com/@a/video/{VIDEO_ID}", "",
+    "https://www.tiktok.com/@creator1", f"https://www.youtube.com/watch?v={VIDEO_ID}", "123",
+    f"https://www.tiktok.com/@creator1/photo/{VIDEO_ID}", f"ftp://www.tiktok.com/@a/video/{VIDEO_ID}", "",
 ])
 def test_other_addresses_are_usage_errors(rsrc, value):
     code, out, calls = rsrc(["read", value])
@@ -94,7 +94,7 @@ def test_search_drops_ads_and_maps_each_video(rsrc):
     assert (inputs["limit"], inputs["max_pages"], inputs["pace_ms"]) == (12, 3, 1500)
     assert [i["id"] for i in out["items"]] == ["7627875864797056273", VIDEO_ID, "7694052432443165983"]
     video = out["items"][1]
-    assert video["url"] == VIDEO_URL and video["author"] == "murphmaxxing" and video["source"] == "tiktok"
+    assert video["url"] == VIDEO_URL and video["author"] == "creator1" and video["source"] == "tiktok"
     assert video["published_at"] == "2026-11-10T20:30:07Z"
     assert video["text"].startswith("Claude Code god mode")
     assert video["engagement"] == {"views": 262400, "likes": 16400, "comments": 173, "shares": 2950, "saves": 16277}
@@ -123,6 +123,11 @@ def test_search_tells_the_page_since_and_marks_a_cut_short_window(rsrc):
     assert calls[0][1]["since"] == 1798156800  # 2026-12-25T00:00:00Z
     assert code == 66 and out["items"] == [] and out["meta"]["truncated"] == "request_cap"
     assert "0 of --limit 12: stopped after 3 result pages" in out["meta"]["notes"]
+
+    # The same holds when no video was old, only too few came.
+    code, out, _ = rsrc(["search", "claude", "--since", "2026-01-01"], search_page(*pages))
+    assert len(out["items"]) == 9 and out["meta"]["truncated"] == "request_cap"
+    assert rsrc(["search", "claude"], search_page(*pages))[1]["meta"]["truncated"] is None
 
     # With nothing left to read, the empty window is the whole answer.
     code, out, _ = rsrc(["search", "claude", "--since", "2026-12-25"], search_page(ok(page_of("7000000000000000000", 0))))
@@ -191,10 +196,11 @@ def test_read_returns_the_video_then_its_top_level_comments(rsrc):
     assert calls[1] == ("caption", f"https://example.invalid/caption/{VIDEO_ID}-0.vtt")
     video, *comments = out["items"]
     assert video["id"] == VIDEO_ID and video["url"] == VIDEO_URL
+    assert video["published_at"] == "2026-11-10T20:30:07Z" and video["engagement"]["saves"] == 16277
     rows = [row for page in RECORDED["comments"] for row in page["comments"]]
     assert [c["id"] for c in comments] == [row["cid"] for row in rows]
     first = comments[0]
-    assert first["author"] == "mrkewlschool" and first["url"] == VIDEO_URL
+    assert first["author"] == "commenter1" and first["url"] == VIDEO_URL
     assert first["text"].startswith("Vibe coders") and first["engagement"] == {"likes": 426}
     assert first["published_at"] == "2026-11-11T03:13:10Z"
     assert first["raw"] == {"kind": "comment", "video_id": VIDEO_ID, "nickname": first["raw"]["nickname"],
@@ -367,6 +373,31 @@ def test_an_outage_is_not_a_changed_page(rsrc, failed, code, said):
     assert out["items"][0]["raw"]["transcript"]["status"] == "ok"
 
 
+def test_details_kept_back_by_the_page_leave_the_comments(rsrc):
+    code, out, calls = rsrc(["read", VIDEO_URL], read_page(detail={"status": 200, "body": None, "blocked": False}))
+    assert calls[0][1]["url"] == VIDEO_URL and len(calls) == 1
+    assert code == 1 and out["error"]["code"] == out["meta"]["attempts"][0]["outcome"] == "upstream_error"
+    assert "kept them back" in out["error"]["message"]
+    assert len(out["items"]) == 6 and {(i["raw"]["kind"], i["url"]) for i in out["items"]} == {("comment", VIDEO_URL)}
+    assert "no video details, so no video item and no transcript" in out["meta"]["notes"]
+
+    # A refusal of the comments still outranks it.
+    refused = [{"status": 429, "body": None, "blocked": False}]
+    _, out, _ = rsrc(["read", VIDEO_ID], read_page(detail={"status": 200, "body": None, "blocked": False}, comments=refused))
+    assert out["error"]["code"] == "rate_limited"
+
+
+def test_an_empty_answer_says_what_it_means(rsrc):
+    empty = {"status": 200, "body": None, "empty": True, "blocked": False}
+    code, out, _ = rsrc(["read", VIDEO_ID], read_page(comments=[empty]))
+    assert code == 1 and "requests it does not trust" in out["error"]["message"]
+    assert out["items"][0]["raw"]["transcript"]["status"] == "ok"
+
+
+def test_a_bare_id_opens_the_video_page(rsrc):
+    assert rsrc(["read", VIDEO_ID], read_page())[2][0][1]["url"] == f"https://www.tiktok.com/@_/video/{VIDEO_ID}"
+
+
 @pytest.mark.parametrize("account, code", [(None, "network_error"), (502, "upstream_error")])
 def test_an_unanswered_account_check_is_not_a_changed_page(rsrc, account, code):
     _, out, _ = rsrc(["search", "claude"], search_page(signed_in=None, account_status=account))
@@ -439,7 +470,9 @@ CLASSIFIED = {
 
 @pytest.mark.parametrize("state, detail, code", CLASSIFIED.values(), ids=CLASSIFIED.keys())
 def test_each_page_state_has_one_outcome(rsrc, state, detail, code):
-    page = {**SIGNED_IN, **state, "detail": detail, "comments": [ok(c) for c in RECORDED["comments"]]}
+    # Unreadable details no longer end the read, so those cases have no comments to keep here.
+    comments = [] if code == "upstream_error" else [ok(c) for c in RECORDED["comments"]]
+    page = {**SIGNED_IN, **state, "detail": detail, "comments": comments}
     exit_code, out, _ = rsrc(["read", VIDEO_ID], page)
     if code is None:
         assert exit_code == 0 and out["ok"]
