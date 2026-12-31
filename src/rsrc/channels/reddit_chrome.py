@@ -127,7 +127,7 @@ def page(tab, input_, sleep, clock) -> dict:
     if guarded:
         out["status"] = tab.evaluate(status_expr)
     denied = out.get("status") in (401, 403, 429)
-    pagination_status = None
+    pagination_status, forgiven = None, 0
     if not denied and input_["action"] == "search":
         wait(
             tab,
@@ -151,7 +151,7 @@ def page(tab, input_, sleep, clock) -> dict:
                 clock,
             )
             following = tab.evaluate(call("readSearch"))
-            pagination_status = tab.evaluate(call("failedLoad"))
+            pagination_status = tab.evaluate(call("failedLoad", forgiven))
             if before and not following:
                 out["lost_results"] = True
                 out["loads"] += 1
@@ -159,6 +159,7 @@ def page(tab, input_, sleep, clock) -> dict:
             out["posts"] = following
             if (pagination_status or 0) >= 500 and len(following) > before:  # an extra request failed
                 pagination_status = None
+                forgiven = tab.evaluate("performance.now()")
             if pagination_status:
                 out["loads"] += 1
                 break
@@ -182,11 +183,12 @@ def page(tab, input_, sleep, clock) -> dict:
                 clock,
             )
             following = tab.evaluate(call("readListing", input_["attrs"]))
-            pagination_status = tab.evaluate(call("failedLoad"))
+            pagination_status = tab.evaluate(call("failedLoad", forgiven))
             if not pagination_status or len(following) >= before:  # a failed request can empty the feed
                 out["posts"] = following
             if (pagination_status or 0) >= 500 and len(following) > before:  # an extra request failed
                 pagination_status = None
+                forgiven = tab.evaluate("performance.now()")
             if pagination_status:
                 out["loads"] += 1
                 break

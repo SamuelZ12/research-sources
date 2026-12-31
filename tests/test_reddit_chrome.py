@@ -60,6 +60,8 @@ class FakeTab:
     def evaluate(self, expression):
         if expression == "performance.timeOrigin":
             return self.origin
+        if expression == "performance.now()":
+            return 1234.5
         if "document.readyState === 'complete'" in expression:
             # The replaced document is complete too: only the timeOrigin test tells them apart.
             if expression.startswith("performance.timeOrigin !== "):
@@ -213,6 +215,28 @@ def test_only_a_refusal_fails_a_result_that_new_posts_completed(run, argv, path,
     tab = Grows({path: (state_of(fixture), posts, None)}, failed=status)
     _, out = run([*argv, "--limit", str(len(posts))], tab)
     assert (out["error"] or {}).get("code") == error and len(out["items"]) == len(posts)
+
+
+@pytest.mark.parametrize("argv, path, fixture", [(["search", "q"], "/search/", SEARCH),
+                                                 (["top", "LocalLLaMA"], "/top/", TOP)])
+def test_a_server_error_new_posts_made_up_for_does_not_come_back(run, argv, path, fixture):
+    connection.save({}, ADDRESS, False, "reddit-chrome")
+
+    class GrowsOnce(FakeTab):
+        scrolled = False
+
+        def evaluate(self, expression):
+            self.scrolled = self.scrolled or "scrollTo" in expression
+            if "function failedLoad" in expression and expression.endswith("(1234.5)"):
+                return None
+            read = super().evaluate(expression)
+            first = "function readSearch" in expression or "function readListing" in expression
+            return read[:3] if first and not self.scrolled else read
+
+    posts = fixture["posts"]
+    tab = GrowsOnce({path: (state_of(fixture), posts, None)}, failed=503)
+    _, out = run([*argv, "--limit", str(len(posts) + 5)], tab)
+    assert out["error"] is None and len(out["items"]) == len(posts)
 
 
 def test_a_refused_request_for_comments_keeps_the_post(run):

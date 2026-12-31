@@ -382,7 +382,7 @@ async function runListing(replay, input, resources = []) {
   await runInNewContext(`(async () => { ${source} })()`, {
     document: replay.document, window: replay.window,
     location: { href: "https://www.reddit.com/r/x/top/?t=day", pathname: "/r/x/top/" },
-    performance: { getEntriesByType: (type) => type === "resource" ? resources : [{ responseStatus: 200 }] },
+    performance: { now: () => 1000, getEntriesByType: (type) => type === "resource" ? resources : [{ responseStatus: 200 }] },
     INPUT: { action: "listing", url: "https://www.reddit.com/r/x/top/?t=day", max_scrolls: 4,
              attrs: ["id", "permalink", "score"], ...input },
     console: { log(line) { printed = line; } },
@@ -434,7 +434,7 @@ async function runSearch(input, { late = 0, resources = [] } = {}) {
       querySelectorAll: () => waits >= late ? [unit] : [],
     },
     window: { scrollTo() {} }, location: { href: "https://www.reddit.com/search/", pathname: "/search/" },
-    performance: { getEntriesByType: (type) => type === "resource" ? resources : [{ responseStatus: 200 }] },
+    performance: { now: () => 1000, getEntriesByType: (type) => type === "resource" ? resources : [{ responseStatus: 200 }] },
     INPUT: { action: "search", limit: 5, max_scrolls: 4, ...input },
     console: { log(line) { printed = line; } },
     taskSpace: () => ({ page: () => page, async finish() {} }),
@@ -467,6 +467,15 @@ test("HTTP 503 on a request for more results counts only when no posts came", as
   assert.deepEqual([stuck.status, stuck.posts.length], [503, 2]);
   const grown = await runListing(listingReplay([1, 2]), { limit: 5 }, [answered(MORE_POSTS, 503)]);
   assert.deepEqual([grown.status, grown.posts.length], [200, 6]);
+  // A later scroll that adds nothing does not bring an error back that new posts made up for.
+  for (const [responseEnd, status] of [[900, 200], [1100, 503]]) {
+    const replay = listingReplay([1, 2]);
+    const { scrollTo } = replay.window;
+    let scrolls = 0;
+    replay.window.scrollTo = () => { if (!scrolls++) scrollTo(); };
+    const ended = await runListing(replay, { limit: 5 }, [{ ...answered(MORE_POSTS, 503), responseEnd }]);
+    assert.deepEqual([ended.status, ended.posts.length], [status, 4]);
+  }
   // The page asked again and got an answer: nothing is missing.
   assert.equal((await runSearch({}, { resources: [answered(MORE_RESULTS, 503), answered(MORE_RESULTS, 200)] })).status, 200);
 });

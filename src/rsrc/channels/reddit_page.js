@@ -34,14 +34,16 @@ function readListing(attrs) {
   return [...document.querySelectorAll("shreddit-feed shreddit-post")].map((post) => ({ attrs: pick(post, attrs) }));
 }
 
-function failedLoad() {
+function failedLoad(after = 0) {
   // The document can be fine while Reddit refuses, or fails, a request that brings a search page or a
   // feed its results, or a thread its comments. Other fragments (menus, sidebars, ads) say nothing
-  // about those. A refusal always counts; a server error only until a later request succeeds.
-  const statuses = performance.getEntriesByType("resource")
-    .filter((r) => /^https:\/\/www\.reddit\.com\/svc\/shreddit\/(search|community-more-posts|feeds|comments|more-comments)\//.test(r.name))
-    .map((r) => r.responseStatus);
-  return statuses.find((s) => [401, 403, 429].includes(s)) ?? statuses.slice(-1).find((s) => s >= 500) ?? null;
+  // about those. A refusal always counts; a server error only until a later request succeeds,
+  // and not if it ended by `after`, when new posts had already made up for it.
+  const loads = performance.getEntriesByType("resource")
+    .filter((r) => /^https:\/\/www\.reddit\.com\/svc\/shreddit\/(search|community-more-posts|feeds|comments|more-comments)\//.test(r.name));
+  const refused = loads.find((r) => [401, 403, 429].includes(r.responseStatus));
+  const down = loads.slice(-1).find((r) => r.responseStatus >= 500 && !(r.responseEnd <= after));
+  return (refused ?? down)?.responseStatus ?? null;
 }
 
 function commentsReady() {
@@ -190,7 +192,7 @@ function readThread(attrs) {
 const UNIT = '[data-testid="sdui-post-unit"]';
 const FEED_POST = "shreddit-feed shreddit-post";
 async function loadPage(task) {
-  let paginationStatus;
+  let paginationStatus, forgiven = 0;
   const out = { loads: 0, url: null, title: null, page_text: null, search_page: false,
               posts: [], post: null, comments: [] };
   const page = task.page("p1");
@@ -211,14 +213,17 @@ async function loadPage(task) {
       await page.waitForFunction((n) => document.querySelectorAll('[data-testid="sdui-post-unit"]').length > n,
                                  before, { timeout: 8000 }).catch(() => {});
       const next = await page.evaluate(readSearch);
-      paginationStatus = await page.evaluate(failedLoad);
+      paginationStatus = await page.evaluate(failedLoad, forgiven);
       if (before && !next.length) {
         out.lost_results = true;
         out.loads += 1;
         break;
       }
       out.posts = next;
-      if (paginationStatus >= 500 && next.length > before) paginationStatus = null;  // an extra request failed
+      if (paginationStatus >= 500 && next.length > before) {  // an extra request failed
+        paginationStatus = null;
+        forgiven = await page.evaluate(() => performance.now());
+      }
       if (paginationStatus) { out.loads += 1; break; }
       if (out.posts.length <= before) break;
       out.loads += 1;
@@ -235,10 +240,13 @@ async function loadPage(task) {
       await page.waitForFunction((n) => document.querySelectorAll("shreddit-feed shreddit-post").length > n,
                                  before, { timeout: 8000 }).catch(() => {});
       const next = await page.evaluate(readListing, INPUT.attrs);
-      paginationStatus = await page.evaluate(failedLoad);
+      paginationStatus = await page.evaluate(failedLoad, forgiven);
       // A failed request can empty the feed. Keep what was read.
       if (!paginationStatus || next.length >= before) out.posts = next;
-      if (paginationStatus >= 500 && next.length > before) paginationStatus = null;  // an extra request failed
+      if (paginationStatus >= 500 && next.length > before) {  // an extra request failed
+        paginationStatus = null;
+        forgiven = await page.evaluate(() => performance.now());
+      }
       if (paginationStatus) { out.loads += 1; break; }
       if (out.posts.length <= before) break;
       out.loads += 1;
