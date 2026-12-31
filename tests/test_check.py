@@ -561,6 +561,17 @@ def test_live_x_session_only_reads_the_public_post(rsrc, environ):
     assert transport.urls == ["https://api.fxtwitter.com/2/status/20"]
 
 
+def test_x_browser_first_requires_ego_browser(rsrc, environ, tmp_path):
+    environ["RSRC_X_SEARCH"] = "x-browser"
+    transport = FakeTransport()
+    code, out = rsrc(["x"], environ=environ, transport=transport)
+    assert (code, out["meta"]["sources"]) == (2, {"x": "config"}) and transport.urls == []
+    assert "ego-browser is missing" in out["items"][0]["text"] and out["items"][0]["raw"]["x_graphql"] == "unchecked"
+    programs(tmp_path, "ego-browser")
+    code, out = rsrc(["x"], environ=environ, transport=transport)
+    assert code == 0 and "x-browser with the X account signed in to Ego Lite" in out["items"][0]["text"]
+
+
 def test_help_explains_default_live_probes(capsys):
     assert cli.main(["check", "--help"]) == 0
     help_text = " ".join(capsys.readouterr().out.split())

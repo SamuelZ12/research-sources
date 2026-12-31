@@ -208,3 +208,10 @@ def test_rate_limit_stops_at_the_first_request(run):
     fake = FakeFx([(429, {})] * 3)
     code, env = run(["mitchellh"], fake)
     assert code == 1 and env["error"]["code"] == "rate_limited" and len(fake.urls) == 1
+
+
+def test_brief_says_the_account_reposted_a_post(run):
+    page = {"code": 200, "results": [status("9", "bcherny", reposted_by={"screen_name": "mitchellh"}), status("8", "mitchellh")]}
+    code, env = run(["mitchellh", "--brief"], FakeFx([(200, page)]))
+    assert code == 0 and env["items"][1]["raw"] == {"reposted_by": "mitchellh"}
+    assert "raw" not in env["items"][2]

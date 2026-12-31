@@ -90,6 +90,16 @@ def test_self_thread_started_under_another_authors_reply(run_x):
     ]
 
 
+@pytest.mark.parametrize("reason, label", [("deleted", "post deleted"), ("private", "protected account"),
+                                           ("other", "post unavailable"), ({}, "post unavailable")])
+def test_self_thread_under_a_post_that_is_gone(run_x, reason, label):
+    data = thread_with_foreign_ancestors()
+    data["thread"][:2] = [{**TOMBSTONE, "reason": reason, "id": REPLY}]
+    code, result, _ = run_x(["thread", POST], FakeWeb(fx=[(200, data)]))
+    assert code == 0 and [item["id"] for item in result["items"]] == POSTS
+    assert result["meta"]["notes"] == ["6 posts returned", f"Replies to a post FxTwitter could not show ({label})"]
+
+
 def test_reply_to_a_reply_under_the_authors_own_post(run_x):
     data = load(SERIES)
     other = load(REPLY_FIXTURE)["status"]
@@ -122,8 +132,8 @@ def test_invalid_thread_with_foreign_ancestors_is_rejected(run_x, defect):
         second_own["replying_to"]["status"] = REPLY
     elif defect == "invalid handle":
         root["author"]["screen_name"] += " "
-    else:
-        root["type"] = "tombstone"
+    else:  # FxTwitter puts one only before the first post it can show
+        data["thread"][1] = {**TOMBSTONE, "id": REPLY}
 
     code, result, _ = run_x(["thread", POST], FakeWeb(fx=[(200, data)]))
 

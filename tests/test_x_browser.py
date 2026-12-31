@@ -11,7 +11,7 @@ from rsrc.http import Client
 FIXTURES = Path(__file__).parent / "fixtures"
 def session_result(monkeypatch, payload):
     scripts = []
-    def execute(script):
+    def execute(script, timeout=None):
         scripts.append(script)
         return ["RSRC_X " + json.dumps(payload)]
     monkeypatch.setattr(browser, "execute", execute)
@@ -34,7 +34,7 @@ def test_recorded_browser_page(monkeypatch):
 
 @pytest.mark.parametrize(("code", "dispatched"), [
     ("auth_failed", False), ("auth_failed", True), ("rate_limited", True),
-    ("blocked", True), ("timeout", True), ("upstream_error", True)])
+    ("blocked", True), ("timeout", True), ("network_error", True), ("upstream_error", True)])
 def test_browser_errors_stop_the_search(monkeypatch, code, dispatched):
     scripts = session_result(monkeypatch, {"error": code, "dispatched": dispatched})
     with pytest.raises(browser.BrowserError) as exc:
@@ -121,7 +121,7 @@ def test_cli_browser_error_has_no_fallback(run_x, monkeypatch):
     (3, True, None)])
 def test_rejected_id(monkeypatch, tmp_path, cap, success, reason):
     ids = []
-    def execute(script):
+    def execute(script, timeout=None):
         if not script.startswith("const INPUT"):
             return []
         ids.append(json.loads(script.splitlines()[0][14:-1])["id"])
@@ -150,7 +150,7 @@ def test_verification_handoff(monkeypatch):
 @pytest.mark.parametrize("during_execute", [False, True])
 def test_exception_finishes_owned_space(monkeypatch, during_execute):
     calls = []
-    def execute(script):
+    def execute(script, timeout=None):
         calls.append(script)
         if len(calls) == 1 and during_execute:
             raise browser.BrowserError("timeout", "timeout")
@@ -186,7 +186,7 @@ def test_browser_output_with_unicode_line_separators_is_not_truncated(run_x, mon
 
 
 def test_invalid_browser_json_returns_upstream_error(run_x, monkeypatch):
-    monkeypatch.setattr(browser, "execute", lambda script: ["RSRC_X {not json"] if script.startswith("const INPUT") else [])
+    monkeypatch.setattr(browser, "execute", lambda script, *_: ["RSRC_X {not json"] if script.startswith("const INPUT") else [])
     code, result, _ = run_x(["search", "q", "--backend", "x-browser"], None)
     assert code == 1 and result["ok"] is False and result["error"]["code"] == "upstream_error"
     assert "internal error" not in result["error"]["message"]
@@ -266,7 +266,7 @@ def test_wait_finishes_a_search_the_budget_cut_short(capsys, monkeypatch, slept)
     now, naps, sleep = slept
     windows = []
 
-    def execute(script):
+    def execute(script, timeout=None):
         if not script.startswith("const INPUT"):
             return []
         windows.append(script)
@@ -300,7 +300,7 @@ def test_wait_starts_a_paused_command_after_the_reset(capsys, monkeypatch, slept
 def test_wait_ends_after_an_hour_and_keeps_its_posts(capsys, monkeypatch, slept):
     now, naps, sleep = slept
 
-    def execute(script):  # every page finds the budget spent again
+    def execute(script, timeout=None):  # every page finds the budget spent again
         return ["RSRC_X " + json.dumps({"tweets": [], "cursor": None, "rate": {"remaining": 5, "reset": now[0] + 900}})]
     monkeypatch.setattr(browser, "execute", execute)
     code, doc = run_waiting(capsys, sleep, "search", "q", "--since", "2026-01-01", "--until", "2026-12-01", "--wait")
@@ -313,7 +313,7 @@ def test_wait_honors_a_pause_it_could_not_save(capsys, monkeypatch, slept):
     monkeypatch.setattr(account, "save", lambda *args: (_ for _ in ()).throw(OSError()))
     pages = iter([5, 40, 40, 40])
 
-    def execute(script):
+    def execute(script, timeout=None):
         if not script.startswith("const INPUT"):
             return []
         return ["RSRC_X " + json.dumps({"tweets": [], "cursor": None,
@@ -327,7 +327,7 @@ def test_wait_honors_a_pause_it_could_not_save(capsys, monkeypatch, slept):
 def test_wait_stops_with_partial_results_when_it_cannot_go_on(capsys, monkeypatch, slept, cap, reason):
     now, naps, sleep = slept
 
-    def execute(script):
+    def execute(script, timeout=None):
         if not script.startswith("const INPUT"):
             raise browser.BrowserError("blocked", "the tab will not close")
         return ["RSRC_X " + json.dumps({"tweets": [], "cursor": None, "rate": {"remaining": 5, "reset": now[0] + 600}})]
@@ -342,7 +342,7 @@ def test_wait_resumes_a_timeline_the_budget_cut_short(capsys, monkeypatch, slept
     who = {"rest_id": "1", "core": {"screen_name": "sama"}, "legacy": {}}
     configs = []
 
-    def execute(script):
+    def execute(script, timeout=None):
         if not script.startswith("const INPUT"):
             return []
         configs.append(json.loads(script.split("const INPUT = ", 1)[1].split(";\n", 1)[0]))
@@ -393,7 +393,7 @@ def test_unavailable_lock_stops_browser(run_x, backend):
 
 
 def test_cleanup_failure_keeps_rate_limit(run_x, monkeypatch):
-    def execute(script):
+    def execute(script, timeout=None):
         if script.startswith("const INPUT"):
             return ['RSRC_X {"error":"rate_limited"}']
         raise browser.BrowserError("blocked", "cleanup failed")

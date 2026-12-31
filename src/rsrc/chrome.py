@@ -213,14 +213,14 @@ class Tab:
     def __exit__(self, *args):
         self.stack.close()
 
-    def call(self, method, params=None):
+    def call(self, method, params=None, timeout=30):
         self.sequence += 1
         request = {"id": self.sequence, "method": method, "params": params or {}}
         if self.session:
             request["sessionId"] = self.session
         try:
             self.ws.send(json.dumps(request).encode())
-            deadline = time.monotonic() + 30
+            deadline = time.monotonic() + timeout
             for _ in range(128):
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
@@ -245,9 +245,9 @@ class Tab:
             time.sleep(.05)
         raise ChromeError("Chrome timed out loading the requested page.")
 
-    def evaluate(self, expression):
+    def evaluate(self, expression, timeout=30):
         result = self.call("Runtime.evaluate", {"expression": expression, "returnByValue": True,
-                                               "awaitPromise": True, "silent": True})
+                                               "awaitPromise": True, "silent": True}, timeout)
         if "exceptionDetails" in result or "value" not in result.get("result", {}):
             raise ChromeError("Chrome could not read the requested page.")
         return result["result"]["value"]

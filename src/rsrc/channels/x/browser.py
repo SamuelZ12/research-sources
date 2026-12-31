@@ -15,7 +15,11 @@ MESSAGES = {
     "blocked": "X blocked access or requested verification in Ego Lite. Stop here.",
     "upstream_error": "X returned an unrecognized SearchTimeline response.",
     "timeout": "Ego Lite timed out. The search may have reached X.",
+    "network_error": "The browser lost its connection to X.",
 }
+
+TIMEOUT = 25  # one page script with one X answer
+ANSWER_TIMEOUT = 10  # the limit the page scripts set on each X answer
 
 
 class BrowserError(HttpError):
@@ -39,15 +43,18 @@ def page_program(path):
     return source.replace("/* PROJECT_TWEET */", SCRIPT.with_name("project_tweet.js").read_text(encoding="utf-8"))
 
 
-def execute(script):
+def missing():
+    command = ego.download_command()
+    return (f"ego-browser is missing. Install Ego Lite with: {command}" if command else
+            f"ego-browser is missing. Ego Lite is not available on {ego.system()}: run rsrc x connect to use Google Chrome")
+
+
+def execute(script, timeout=TIMEOUT):
     try:
         proc = subprocess.run(["ego-browser", "nodejs"], input=script, text=True, encoding="utf-8",
-                              errors="replace", capture_output=True, timeout=25)
+                              errors="replace", capture_output=True, timeout=timeout)
     except FileNotFoundError:
-        command = ego.download_command()
-        raise CookieError(f"ego-browser is missing. Install Ego Lite with: {command}" if command else
-                          f"ego-browser is missing. Ego Lite is not available on {ego.system()}: "
-                          "run rsrc x connect to use Google Chrome") from None
+        raise CookieError(missing()) from None
     except subprocess.TimeoutExpired:
         raise BrowserError("timeout", MESSAGES["timeout"]) from None
     if proc.returncode:
@@ -210,10 +217,10 @@ class Searcher(search.Searcher):
             record["source"] = self.backend
         return records, data["cursor"]
 
-    def evaluate(self, script, config):
+    def evaluate(self, script, config, timeout=TIMEOUT):
         self.cleanup_needed = True
         try:
-            lines = execute(ego.script(config, program(script), self.environ))
+            lines = execute(ego.script(config, program(script), self.environ), timeout)
         except CookieError:
             self.cleanup_needed = False
             raise
@@ -244,7 +251,7 @@ class ChromeSearcher(Searcher):
             tab, self.tab = self.tab, None
             tab.__exit__(*args)
 
-    def evaluate(self, script, config):
+    def evaluate(self, script, config, timeout=TIMEOUT):
         if self.tab is None:
             try:
                 endpoint, started = connection.resolve(self.environ)
@@ -258,7 +265,7 @@ class ChromeSearcher(Searcher):
             self.tab.navigate(connection.ORIGIN + "/robots.txt")
         if script == SCRIPT:
             config["path"] = "/i/api/graphql/" + config["id"] + "/SearchTimeline"
-        return self.tab.evaluate("(" + page_program(script) + ")(" + json.dumps(config) + ")")
+        return self.tab.evaluate("(" + page_program(script) + ")(" + json.dumps(config) + ")", timeout)
 
 
 def session_for(backend, client, environ, notes, wait=False):
@@ -268,13 +275,12 @@ def session_for(backend, client, environ, notes, wait=False):
     return session
 
 
-def timeline(session, handle, limit):
+def timeline(session, handle, limit, found):
+    """Fill `found` as `rsrc.channels.x.timeline.timeline` does. Returns `meta.truncated`."""
     client = session.client
     session.command = "timeline"
     if client.max_requests < 3:
-        if session.backend == "x-chrome":
-            raise CookieError("x-chrome needs --max-requests 3 or higher for navigation, lookup and timeline")
-        raise CapReached("Browser timeline needs navigation, lookup and a timeline page")
+        raise CookieError(f"{session.backend} needs --max-requests 3 or higher for navigation, lookup and timeline")
     with session:
         config = dict(reserve=account.RESERVE, handle=handle, limit=limit, maxRequests=client.max_requests,
                       space=session.space, application=search.BEARER,
@@ -282,11 +288,16 @@ def timeline(session, handle, limit):
         while True:
             spent, client.requests_made = client.requests_made, client.max_requests
             try:
-                data = session.evaluate(SCRIPT.with_name("timeline.js"), config)
+                # The navigation is one of maxRequests; TIMEOUT covers it and the first answer.
+                data = session.evaluate(SCRIPT.with_name("timeline.js"), config,
+                                        TIMEOUT + ANSWER_TIMEOUT * (config["maxRequests"] - 2))
             except CookieError:
                 client.requests_made = spent
                 raise
             client.requests_made = spent + data["requests"]
+            if data.get("account"):
+                found.update(account=profile_record(data["account"]),
+                             posts={entry["tweet"]["rest_id"]: record(entry, session.backend) for entry in data["tweets"]})
             session.check_rate(data)
             if data.get("truncated") != "rate_limited":
                 break
@@ -307,12 +318,9 @@ def timeline(session, handle, limit):
         if code := data.get("error"):
             raise BrowserError(code, "X returned an unrecognized account timeline" if code == "upstream_error"
                                else session.messages[code])
-        rows = []
-        for entry in data["tweets"]:
-            record = search.to_record(entry["tweet"])
-            record["source"] = session.backend
-            if entry.get("reposted_by"):
-                record["reposted_by"] = entry["reposted_by"]
-            rows.append(record)
-        truncated = "request_cap" if data.get("capped") else data.get("truncated")
-        return profile_record(data["account"]), rows, truncated
+        return "request_cap" if data.get("capped") else data.get("truncated")
+
+
+def record(entry, backend):
+    row = search.to_record(entry["tweet"]) | {"source": backend}
+    return row | {"reposted_by": entry["reposted_by"]} if entry.get("reposted_by") else row

@@ -164,21 +164,22 @@ def thread(client, post_id: str, *, syndication_client=None) -> tuple[list[dict]
     if is_future_post(post_id):
         raise NotFound(FUTURE_POST)
     data, failure = fx_json(client, f"{FX_API}/thread/{post_id}", "thread", stop_on_missing=True)
-    context = f"fxtwitter thread {post_id}"
+    context, advice = f"fxtwitter thread {post_id}", f"Read it alone with `rsrc x read {post_id}`"
     if failure:
         if failure.status in UNAVAILABLE:
-            raise _no_thread(client, post_id, f"{context}: HTTP {failure.status}", syndication_client)
+            raise _no_posts(client, post_id, f"{context}: HTTP {failure.status}", advice, syndication_client)
         raise failure.error(context)
     if is_tombstone(data.get("status")):
-        raise _no_thread(client, post_id, f"{context}: post unavailable", syndication_client)
+        raise _no_posts(client, post_id, f"{context}: post unavailable", advice, syndication_client)
     if data.get("code", 200) != 200:
         raise HttpError(f"{context}: unsuccessful thread response")
     return validate_thread(data["thread"], post_id)
 
 
-def _no_thread(client, post_id: str, context: str, syndication_client) -> HttpError:
-    """The error for a thread answer without posts (a 404 or a tombstone). `read` decides whether the
-    post is missing, since it also asks X's syndication route and can find a post FxTwitter lost."""
+def _no_posts(client, post_id: str, context: str, advice: str, syndication_client=None) -> HttpError:
+    """The error for a thread or replies answer without posts (a 401, a 404 or a tombstone). `read`
+    decides whether the post is missing, since it also asks X's syndication route and can find a post
+    FxTwitter lost; `advice` is what to do then."""
     unconfirmed = f"{context}. FxTwitter could not confirm whether the post is missing"
     try:
         post = read(client, post_id, syndication_client=syndication_client)
@@ -189,7 +190,7 @@ def _no_thread(client, post_id: str, context: str, syndication_client) -> HttpEr
     if "error" not in post:
         if rejected:
             return HttpError(f"{unconfirmed} (the post route returned a different page)")
-        return HttpError(f"{context}, but the post exists. Read it alone with `rsrc x read {post_id}`")
+        return HttpError(f"{context}, but the post exists. {advice}")
     if post["code"] == "not_found":
         return NotFound(f"{post_id}: {post['error']}")
     unconfirmed = f"{unconfirmed} ({post['error']})"
@@ -197,11 +198,15 @@ def _no_thread(client, post_id: str, context: str, syndication_client) -> HttpEr
 
 
 def validate_thread(statuses: object, post_id: str) -> tuple[list[dict], dict | None]:
-    """Return the validated self-thread and its parent post if FxTwitter included it."""
+    """Return the validated self-thread and its parent post if FxTwitter included it. FxTwitter puts a
+    tombstone first when the thread replies to a deleted or protected post; that is then the parent."""
     if not isinstance(statuses, list):
         raise HttpError("FxTwitter returned an unrecognized thread")
-    records = {}
+    records, gone = {}, None
     for status in statuses:
+        if is_tombstone(status) and not records:
+            gone = status
+            continue
         status_id = status.get("id") if isinstance(status, dict) else None
         if not isinstance(status_id, str) or not BARE_ID_RE.fullmatch(status_id) or is_tombstone(status):
             raise HttpError("FxTwitter returned a thread entry without a valid post ID")
@@ -242,7 +247,7 @@ def validate_thread(statuses: object, post_id: str) -> tuple[list[dict], dict | 
     for record in own[1:]:
         if record["reply_to_id"] in ancestor_ids:
             raise HttpError(f"FxTwitter post {record['id']} does not reply to an earlier post by the requested author")
-    return own, ancestors[-1] if ancestors else None
+    return own, ancestors[-1] if ancestors else gone
 
 
 def numbered_thread_total(records: list[dict]) -> int | None:
@@ -287,9 +292,11 @@ def replies(client, post_id, rank="likes", limit=100):
         data, failure = fx_json(client, f"{FX_API}/conversation/{post_id}?{urlencode(params)}", "replies")
         if not data:
             what = f"fxtwitter conversation {post_id}"
-            if failure.status == 404 and read(client, post_id).get("code") != "not_found":
-                raise HttpError(f"{what}: HTTP 404, but the post exists. FxTwitter's reply lookup "
-                                "fails on some posts for a while; rerun later.")
+            if failure.status in UNAVAILABLE:
+                problem = _no_posts(client, post_id, f"{what}: HTTP {failure.status}",
+                                    "FxTwitter's reply lookup fails on some posts for a while; rerun later.")
+                if not isinstance(problem, NotFound) or failure.status == 401:  # 401: a protected account
+                    raise problem
             raise failure.error(what, missing=True)
         # A later page has `"status": null` when FxTwitter's lookup of the post failed; its replies still count.
         if "status" in data and not (cursor and data["status"] is None) and (
@@ -407,13 +414,14 @@ class Searcher:
 
 
 def fx_json(client, url, key, *, stop_on_missing=False) -> tuple[dict | None, Failure | None]:
-    """FxTwitter GET with up to FX_TRIES attempts until the response has `key`."""
+    """FxTwitter GET with up to FX_TRIES attempts until the response has `key`. A 401 (a protected
+    account) is final."""
     for _ in client.tries(range(FX_TRIES)):
         data, failure = get_json(client, url, read_tombstone=stop_on_missing)
         if data and (data.get(key) is not None or (stop_on_missing and is_tombstone(data.get("status")))):
             return data, None
         failure = failure or Failure(f"response has no {key}")
-        if stop_on_missing and failure.status in UNAVAILABLE:
+        if failure.status == 401 or (stop_on_missing and failure.status in UNAVAILABLE):
             break
     return None, failure
 

@@ -92,7 +92,9 @@ class Searcher:
 
     def page(self, query, product="Latest", cursor=None, count=PAGE_SIZE):
         cached = _read_cache(self.cache_path)
-        candidates = [self.query_id] if self.query_id else list(dict.fromkeys(filter(None, (cached, *QUERY_IDS))))
+        candidates = list(dict.fromkeys(filter(None, (self.query_id, cached, *QUERY_IDS))))
+        if self.query_id:
+            candidates.insert(0, self.query_id)  # it worked a page ago, so one 404 may be a passing fault
         for query_id in self.client.tries(candidates):
             try:
                 result = self._fetch(query, product, cursor, query_id, count)

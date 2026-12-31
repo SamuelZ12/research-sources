@@ -132,3 +132,4 @@ def test_cleanup_failure_preserves_reserve_result(run_x, monkeypatch, action):
     assert doc["meta"]["retry_at"].endswith("Z")
     assert "cleanup" in doc["meta"]["notes"][0]
     tab.evaluate.assert_called_once()
+    assert tab.evaluate.call_args.args[1] == (25 if action == "search" else 55)
