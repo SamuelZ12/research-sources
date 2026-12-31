@@ -12,6 +12,8 @@ const beforePush = new Set();
 const earlyPages = new Map();
 const pending = new Map();
 const comments = new Map();
+const down = new Map();
+let complete = false;
 let sorted = false;
 let generalTag;
 let pushedNote = false;
@@ -52,6 +54,16 @@ function recordFailure(kind, status, body) {
     data: { guest: body.data?.guest === true } } });
 }
 
+// The server errors that left something unread.
+function reportDown() {
+  for (const [id, { kind, url, status }] of down) {
+    const post = posts.get(id);
+    const answered = { login: out.signed_in !== null, feed: out.feed, comments: comments.has(url.searchParams.get("cursor") || ""),
+      search: out.search.some(a => a.page === post?.page) }[kind];
+    if (!answered && !complete && requested(kind, url, post, id)) recordFailure(kind, status, {});
+  }
+}
+
 async function collect(page, requestId, { kind, url, status }) {
   let body;
   try {
@@ -59,9 +71,10 @@ async function collect(page, requestId, { kind, url, status }) {
     body = JSON.parse(result.base64Encoded ? Buffer.from(result.body, "base64").toString() : result.body);
   } catch {}
   if (body?.code === undefined) {
-    // Each route also produces a preflight-like response with no readable body. Only a server error counts.
-    if (status < 500) return;
-    body = {};
+    // Each route also produces a preflight-like response with no readable body. A server
+    // error is kept, and counts at the end unless the page asked again and got an answer.
+    if (status >= 500) down.set(requestId, { kind, url, status });
+    return;
   }
   const post = posts.get(requestId);
   const relevant = requested(kind, url, post, requestId);
@@ -205,7 +218,10 @@ async function search(page) {
   // A note's ID starts with its publish time. Notes older than --since do not count toward the limit.
   const wanted = row => row?.model_type === "note" && !(parseInt(String(row.id).slice(0, 8), 16) < INPUT.since);
   if (!data?.has_more || !Array.isArray(data.items) ||
-      new Set(data.items.filter(wanted).map(row => row.id)).size >= INPUT.limit) return;
+      new Set(data.items.filter(wanted).map(row => row.id)).size >= INPUT.limit) {
+    complete = true;
+    return;
+  }
   const second = () => out.search.length === INPUT.search_pages;
   if (await wait(page, second, 2000) || out.failures || out.blocked) return;
   for (let i = 0; i < 2; i++) {
@@ -252,10 +268,11 @@ async function read(page) {
     const answer = comments.get(cursor);
     out.comments.push(answer);
     const data = answer.body.data;
-    if (!data?.has_more || !Array.isArray(data.comments) || !data.cursor) return;
+    if (!data?.has_more || !Array.isArray(data.comments) || !data.cursor) break;
     for (const row of data.comments) if (row?.id) ids.add(row.id);
     cursor = data.cursor;
   }
+  complete = true;
 }
 
 const task = await taskSpace(INPUT.space);
@@ -272,4 +289,5 @@ try {
 } finally {
   await task.finish({ keep: [] });
 }
+reportDown();
 console.log("RSRC_REDNOTE " + JSON.stringify(out));

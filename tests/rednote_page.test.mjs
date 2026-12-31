@@ -66,6 +66,8 @@ async function run(input, options = {}) {
         assert.equal(key, "Enter");
         send("search", fixture.search_page2, { post: { keyword: "other", page: 1 } });
         send("search", options.first ?? fixture.search_page1, { post: { keyword: input.query, page: 1 }, status: options.status });
+        if (options.again) send("search", fixture.search_page1, { post: { keyword: input.query, page: 1 } });
+        if (options.page2Down) send("search", {}, { post: { keyword: input.query, page: 2 }, status: 502 });
         send("search", fixture.search_page1, { post: fixture.post });
         if (!options.wheel) late = send("search", input.sort === "general" ? fixture.search_page2 : { code: 999 }, { post: { keyword: input.query, page: 2 }, delay: input.sort !== "general" });
       },
@@ -167,6 +169,15 @@ test("an unreadable answer is a failure only when its status is a server error",
     const { out } = await run(search, { first: {}, status, wheel: true });
     assert.equal(out.failures?.length ?? 0, recorded, `HTTP ${status}`);
   }
+});
+
+test("a server error does not fail a search that was answered", async () => {
+  const again = await run(search, { first: {}, status: 502, again: true });
+  assert.equal(again.out.failures, undefined);
+  assert.deepEqual(again.out.search.map(a => a.body), [fixture.search_page1, fixture.search_page2]);
+  // Page one was enough, so a failed prefetch of page two is nothing missing. Without it, it is.
+  assert.equal((await run({ ...search, limit: 1 }, { page2Down: true, wheel: true })).out.failures, undefined);
+  assert.equal((await run(search, { page2Down: true, wheel: true, stall: true })).out.failures[0].status, 502);
 });
 
 test("a malformed ID past the limit does not end the search", async () => {

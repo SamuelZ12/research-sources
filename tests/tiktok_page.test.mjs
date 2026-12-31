@@ -39,11 +39,11 @@ async function run(input, { account = ACCOUNT, results = pages(3), searchStatus 
   const serveSearch = () => {
     if (!log.some(([kind, method]) => kind === "cdp" && method === "Network.enable")) { served += 1; return; }
     const requestId = `search-${served}`;
-    if (lost) {
+    if (lost && served === 0) {
       const request = { url: "https://www.tiktok.com/api/search/item/full/?aid=1988" };
       queued.push({ method: "Network.requestWillBeSent", params: { requestId, request } },
         { method: "Network.loadingFailed", params: { requestId, canceled: lost === "canceled" } });
-      return;
+      if (lost !== "resent") return;
     }
     if (otherHost) queued.push({ method: "Network.responseReceived", params: { requestId: "elsewhere", response: {
       url: "https://evil.example/api/search/item/full/?aid=1988", status: 429 } } });
@@ -287,6 +287,12 @@ test("a 200 whose body was cut short is no answer", async () => {
 test("a search request that got no answer is told apart from one never sent", async () => {
   assert.deepEqual((await run(SEARCH, { lost: true })).output.search, [{ status: null, body: null, blocked: false }]);
   assert.deepEqual((await run(SEARCH, { lost: "canceled" })).output.search, []);
+});
+
+test("a dropped search request that was sent again does not fail later pages", async () => {
+  const { output } = await run(SEARCH, { lost: "resent", results: pages(1).map(page => ({ ...page, has_more: 1 })) });
+  assert.deepEqual(output.search.map(answer => answer.status), [200]);
+  assert.equal(output.stalled, true);
 });
 
 test("read fetches details and pages comments by each cursor TikTok sends", async () => {

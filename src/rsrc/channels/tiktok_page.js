@@ -167,6 +167,7 @@ function searchAnswers(page) {
       const timedOut = Date.now() >= deadline;
       if (id && (seen.get(id).done || timedOut)) {
         taken += 1;
+        lost = false;  // an answer came, so the page had sent it again
         return { status: seen.get(id).status, body: await body(id), blocked: await blocked(page) };
       }
       if (timedOut && await blocked(page)) return BLOCKED;
