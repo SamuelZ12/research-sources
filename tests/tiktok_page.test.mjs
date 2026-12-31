@@ -26,7 +26,7 @@ const commentPages = { 0: recorded.comments[0], [recorded.comments[0].cursor]: r
 //   captcha: "load" | "account" | "scroll": a captcha appears then, in place of any search answer.
 async function run(input, { account = ACCOUNT, results = pages(3), searchStatus = 200, wheelLoads = true,
   captcha: captchaAt, title = "TikTok - Make Your Day", gotoError, otherHost, detail = recorded.detail,
-  failBody, failStatus = 429, pageStatus = 200, lost, cutOff, nextLost, wheelError, comments = commentPages } = {}) {
+  failBody, failStatus = 429, pageStatus = 200, lost, cutOff, nextLost, wheelError, tabFailsAtCursor, comments = commentPages } = {}) {
   let clock = 1_000_000;
   let captcha = captchaAt === "load";
   let served = 0;
@@ -107,6 +107,7 @@ async function run(input, { account = ACCOUNT, results = pages(3), searchStatus 
     },
     // What crosses back from the page to Node: never the viewer's account.
     async evaluate(fn, arg) {
+      if (tabFailsAtCursor !== undefined && String(arg).includes(`cursor=${tabFailsAtCursor}`)) throw new Error("tab closed");
       const value = await fn(arg);
       assert.ok(!JSON.stringify(value ?? null).includes(SENTINEL), "the account body stays in the page");
       return value;
@@ -330,6 +331,12 @@ test("a tab that fails on a later scroll keeps the pages already read", async ()
   assert.deepEqual(output.search.map(answer => answer.status), [200, null]);
 });
 
+test("a tab that fails on a later comment page keeps the video and the comments read", async () => {
+  const { output } = await run(READ, { tabFailsAtCursor: recorded.comments[0].cursor });
+  assert.equal(output.detail.body.itemInfo.itemStruct.id, VIDEO);
+  assert.deepEqual(output.comments.map(answer => answer.status), [200, null]);
+});
+
 test("read takes details from the page and pages comments by each cursor TikTok sends", async () => {
   const { output, log, cursors } = await run({ ...READ, comment_page: 7 });
   assert.deepEqual(actions(log).map(([kind, url]) => [kind, url]), [
@@ -396,7 +403,7 @@ test("comments are read without readable details, but not for a missing or anoth
 
 test("readable details count as answered when the document's status is 404", async () => {
   assert.equal((await run(READ, { pageStatus: 404 })).output.detail.status, 200);
-  assert.equal((await run(READ, { pageStatus: 404, detail: null })).output.detail.status, 404);
+  for (const detail of [null, {}]) assert.equal((await run(READ, { pageStatus: 404, detail })).output.detail.status, 404);
 });
 
 test("a signed-out session reads nothing past the account check", async () => {

@@ -245,7 +245,7 @@ async function read(page) {
   await signIn(page);
   if (refused() || !out.signed_in) return;
   // Readable details are an answer, whatever status the document came with.
-  out.detail = { status: details ? 200 : out.status, body: details, blocked: false };
+  out.detail = { status: details?.itemInfo?.itemStruct ? 200 : out.status, body: details, blocked: false };
   out.comments = [];
   // The comments need only the ID, so they are read unless TikTok says the video is gone or names another.
   const item = details?.itemInfo?.itemStruct;
@@ -255,7 +255,8 @@ async function read(page) {
   let cursor = 0;
   while (out.comments.length < INPUT.comment_requests && cids.size < INPUT.comments) {
     cursors.add(cursor);
-    const answer = await fetchAnswer(page, COMMENTS_URL(INPUT.id, cursor));
+    const answer = await fetchAnswer(page, COMMENTS_URL(INPUT.id, cursor))
+      .catch(() => ({ status: null, body: null, blocked: false }));  // the tab failed: keep what was read
     out.comments.push(answer);
     if (!clean(answer) || answer.blocked || !answer.body.has_more || !Array.isArray(answer.body.comments)) return;
     for (const row of rows(answer.body, "comments")) if (usableComment(row)) cids.add(row.cid);
