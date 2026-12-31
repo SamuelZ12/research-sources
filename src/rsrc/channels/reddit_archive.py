@@ -64,8 +64,17 @@ def _string(value):
     return value.strip() if isinstance(value, str) and value.strip() else None
 
 
+def _unescape(value):
+    """Reddit's API sends &, < and > in text as HTML codes, and the archive keeps what it was sent. Text
+    with a raw <, > or & was not encoded, so a code in it is the author's own."""
+    if not isinstance(value, str) or re.search("[<>]|&(?!(?:amp|lt|gt);)", value):
+        return value
+    return value.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+
+
 def _body(value):
     """Markdown as archived: indentation on the first line is content."""
+    value = _unescape(value)
     return value.strip("\n").rstrip() if isinstance(value, str) and value.strip() else None
 
 
@@ -136,7 +145,7 @@ def _item(row, post_id, thread_path, unavailable, *, depth=None):
                            _string(row.get("url")), _gallery(row) if row.get("is_gallery") is True else None,
                            REDDIT + thread_path)
         text = "\n\n".join(part for part in (media, text) if part) or None
-    title = _string(row.get("title")) if is_post and not placeholder else None
+    title = _string(_unescape(row.get("title"))) if is_post and not placeholder else None
     if not (title or text or placeholder):
         raise http.HttpError(f"Arctic Shift returned {kind} {id_} with no readable content")
     author = _string(row.get("author"))

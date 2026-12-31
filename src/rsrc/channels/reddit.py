@@ -61,6 +61,9 @@ COMMENT_ATTRS = ("thingid", "parentid", "postid", "author", "created", "score", 
                  "collapsed", "is-mod-distinguished")
 
 RATE_MARKERS = ("whoa there, pardner", "too many requests")
+# Reddit's own error in place of results. An empty search page says so in the viewer's language, so
+# only a sign of failure can tell the two apart.
+FAILED_MARKERS = ("something went wrong",)
 NOT_FOUND_MARKERS = ("page not found", "nobody on reddit goes by that name")
 # Reddit serves a missing community with HTTP 200, not 404.
 NO_COMMUNITY_MARKER = "we couldn't find that community"
@@ -178,11 +181,11 @@ def run_search(args, ctx) -> dict:
     if failure:
         return env.envelope(CHANNEL, "search", input_, backend, meta=meta, error=env.error(*failure))
     records = page.get("posts") or []
-    access_error = access_failure(page) if comment_threads else None
+    access_error = load_failure(page)
     if page.get("lost_results") and not access_error:
         access_error = page_failure(page, "search")
     if not records:
-        access_error = access_error or access_failure(page)
+        access_error = access_error or shown_failure(page, args.query)
         # Reddit's results page shows the query in its title and empty-result text, so a block phrase
         # there can be the query itself. A block page has no results tabs; a refusing status is above.
         if page.get("search_page") and not access_error:
@@ -199,14 +202,12 @@ def run_search(args, ctx) -> dict:
             items.append(item)
     # Results on the page but none readable: a markup change must fail, not read as an empty search.
     if not items:
-        code, message = page_failure(page, "search")
+        code, message = access_error or page_failure(page, "search")
         attempt["outcome"] = code
         return env.envelope(CHANNEL, "search", input_, backend, meta=meta, error=env.error(code, message))
     items = items[:args.limit]
     if len(items) < args.limit:
-        why = (f"stopped after {MAX_SCROLLS} scrolls" if page.get("loads", 0) > MAX_SCROLLS
-               else "Reddit loaded no more results")
-        meta["notes"] = [f"{len(items)} of --limit {args.limit}: {why}"]
+        meta["notes"] = [short_note(items, records, args.limit, page, "results", access_error)]
     if access_error:
         attempt["outcome"] = access_error[0]
         return env.envelope(CHANNEL, "search", input_, backend, items, meta=meta, error=env.error(*access_error))
@@ -230,8 +231,9 @@ def run_top(args, ctx) -> dict:
     if failure:
         return env.envelope(CHANNEL, "top", input_, backend, meta=meta, error=env.error(*failure))
     records = page.get("posts") or []
+    refused = load_failure(page)
     if not records:
-        failure = access_failure(page)
+        failure = refused or shown_failure(page)
         if not failure and page.get("status") == 404 and not page.get("community_gate"):
             failure = "not_found", f"no such community: r/{subreddit}"
         # An empty feed is a real answer (a quiet community in the past hour); anything else fails.
@@ -257,7 +259,9 @@ def run_top(args, ctx) -> dict:
         items.append(item)
     meta["rejected"] = rejected
     if not items:
-        if rejected:
+        if refused:
+            code, message = refused
+        elif rejected:
             code, message = "url_mismatch", f"asked for r/{subreddit}, the page showed other communities' posts"
         else:
             code, message = page_failure(page, "top")
@@ -265,9 +269,10 @@ def run_top(args, ctx) -> dict:
         return env.envelope(CHANNEL, "top", input_, backend, meta=meta, error=env.error(code, message))
     items = items[:args.limit]
     if len(items) < args.limit:
-        why = (f"stopped after {MAX_SCROLLS} scrolls" if page.get("loads", 0) > MAX_SCROLLS
-               else "Reddit loaded no more posts")
-        meta["notes"] = [f"{len(items)} of --limit {args.limit}: {why}"]
+        meta["notes"] = [short_note(items, records, args.limit, page, "posts", refused)]
+    if refused:
+        attempt["outcome"] = refused[0]
+        return env.envelope(CHANNEL, "top", input_, backend, items, meta=meta, error=env.error(*refused))
     return env.envelope(CHANNEL, "top", input_, backend, items, meta=meta)
 
 
@@ -350,6 +355,34 @@ def access_failure(page):
     return None
 
 
+def load_failure(page):
+    """`access_failure`, or a server error on the page or on a request for its results."""
+    status = page.get("status")
+    if isinstance(status, int) and status >= 500:
+        return "upstream_error", f"Reddit failed to load results at {page['url']} (HTTP {status})"
+    return access_failure(page)
+
+
+def shown_failure(page, query=""):
+    """Reddit's error text on a page without results, which also names the query."""
+    text, query = (" ".join(s.lower().split()) for s in (page.get("page_text") or "", query))
+    if any(marker in query for marker in FAILED_MARKERS):
+        text = text.replace(query, "")
+    if any(marker in text for marker in FAILED_MARKERS):
+        return "upstream_error", f"Reddit showed an error in place of results at {page['url']}"
+    return None
+
+
+def short_note(items, records, limit, page, what, failed):
+    """Why fewer than `limit` items came back."""
+    why = ("the request for more failed" if failed
+           else f"stopped after {MAX_SCROLLS} scrolls" if page.get("loads", 0) > MAX_SCROLLS
+           else f"rsrc stopped at {len(records)} {what}, some repeated, unreadable or from elsewhere."
+                + (f" A --limit above {len(records)} reads on" if len(records) < MAX_LIMIT else "") if len(records) >= limit
+           else f"Reddit loaded no more {what}")
+    return f"{len(items)} of --limit {limit}: {why}"
+
+
 def best_comments(page, post_id):
     denied = access_failure(page)
     if denied:
@@ -420,7 +453,7 @@ def run_read(args, ctx) -> dict:
     if comment:
         path += f"comment/{comment_id}/"
     url = f"{BASE}{path}?{urlencode({'sort': sort})}"
-    page, failure, attempt = _load(ctx, {"action": "read", "url": url, "comment": comment,
+    page, failure, attempt = _load(ctx, {"action": "read", "url": url, "comment": comment, "comments": args.comments,
                                          "attrs": {"post": POST_ATTRS, "comment": COMMENT_ATTRS}}, backend)
     meta["attempts"].append(attempt)
     if not failure and (comment or not page.get("post")):
@@ -459,6 +492,11 @@ def run_read(args, ctx) -> dict:
         limit = max(1, limit)
         meta.setdefault("notes", []).append(f"Focused on comment {comment}.")
     comments = [comment_item(record) for record in records[:limit]]
+    total = (post["engagement"] or {}).get("comments") or 0
+    if not comment and len(comments) < min(limit, total):
+        why = ("Reddit's page showed no more" if comments
+               else "none had rendered on Reddit's page. Rerun once if you need them")
+        meta.setdefault("notes", []).append(f"{len(comments)} of {total} comments: {why}")
     for item in comments:
         item["raw"]["kind"] = "comment"
     if comment:

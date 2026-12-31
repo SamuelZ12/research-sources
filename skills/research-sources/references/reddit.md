@@ -23,11 +23,11 @@ For opinions from the leading search results, put `--with-comments` after the qu
 
 - In a named community, a post whose permalink names another community is dropped into `meta.rejected` as `url_mismatch`. When every post is, the command fails with `url_mismatch`.
 - An empty feed (a quiet community in the past hour) exits `66`. A missing, private, banned or premium community returns `not_found`, and the message says which when Reddit does.
-- Fewer posts than `--limit` comes with a note saying whether Reddit loaded no more or the scroll cap was reached.
+- Fewer posts than `--limit` comes with a note saying why. When Reddit refuses or fails the request for more, `error` is set and the posts already loaded stay in `items`. Search does the same.
 
 ## Read
 
-`read` returns the post first, then comments in page order with `raw.attrs.depth` and `raw.attrs.parentid`. Post and comment `text` is Markdown that keeps link addresses, images, lists, quotes, code and tables. A post's gallery images, image, video or link address comes first in its `text`, as `![image](URL)`, `[video](URL)` or `[link](URL)`. Replies that Reddit folded behind "more replies" are not included. A pinned comment is kept, marked `raw.pinned: true`.
+`read` returns the post first, then comments in page order with `raw.attrs.depth` and `raw.attrs.parentid`. Post and comment `text` is Markdown that keeps link addresses, images, lists, quotes, code and tables. A post's gallery images, image, video or link address comes first in its `text`, as `![image](URL)`, `[video](URL)` or `[link](URL)`. Replies that Reddit folded behind "more replies" are not included; when fewer comments come back than you asked for and the thread has, `meta.notes` gives both numbers. A pinned comment is kept, marked `raw.pinned: true`.
 
 Pass a comment's `url` to read the post, the linked comment, and its visible ancestors and replies. The linked comment has `raw.linked: true`, its ID is in `input.comment_id`, and `meta.notes` names the focus. `--comments` counts the linked comment. With `--comments 0`, the post and linked comment are still returned.
 

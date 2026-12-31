@@ -34,6 +34,25 @@ function readListing(attrs) {
   return [...document.querySelectorAll("shreddit-feed shreddit-post")].map((post) => ({ attrs: pick(post, attrs) }));
 }
 
+function failedLoad() {
+  // The document can be fine while Reddit refuses, or fails, a request that brings a search page or a
+  // feed its results. Other fragments (menus, sidebars, ads) say nothing about the results.
+  const statuses = performance.getEntriesByType("resource")
+    .filter((r) => /^https:\/\/www\.reddit\.com\/svc\/shreddit\/(search|community-more-posts|feeds)\//.test(r.name))
+    .map((r) => r.responseStatus);
+  return statuses.find((s) => [401, 403, 429].includes(s)) ?? statuses.find((s) => s >= 500) ?? null;
+}
+
+function commentsReady() {
+  // The comments can render after the post. The post's own count says whether to expect any.
+  const post = document.querySelector("shreddit-post");
+  if (!(Number(post?.getAttribute("comment-count")) > 0)) return true;
+  // A comment's element can come before its body: text, or media in an image-only comment.
+  return [...document.querySelectorAll("shreddit-comment")].some((comment) =>
+    [...comment.querySelectorAll('[slot="comment"]')].some((body) =>
+      !!body.innerText.trim() || !!body.querySelector?.("img[src], video, iframe[src]")));
+}
+
 function readGate() {
   // What stands in for an empty feed: a community gate or a login wall (readThread checks the same).
   const communityGate = document.querySelector('guard-community-modal [slot="title"]');
@@ -187,23 +206,18 @@ async function loadPage(task) {
     // Reddit renders about 7 results and loads more only as the page scrolls.
     for (let i = 0; i < INPUT.max_scrolls && out.posts.length < INPUT.limit; i++) {
       const before = out.posts.length;
-      if (guarded && !before) break;
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
       await page.waitForFunction((n) => document.querySelectorAll('[data-testid="sdui-post-unit"]').length > n,
                                  before, { timeout: 8000 }).catch(() => {});
       const next = await page.evaluate(readSearch);
-      if (guarded && before && !next.length) {
+      paginationStatus = await page.evaluate(failedLoad);
+      if (before && !next.length) {
         out.lost_results = true;
         out.loads += 1;
         break;
       }
       out.posts = next;
-      if (guarded) {
-        const status = await page.evaluate(() => performance.getEntriesByType("resource").find((r) =>
-          r.name.startsWith(location.origin + "/svc/shreddit/search/") && [401, 403, 429].includes(r.responseStatus)
-        )?.responseStatus);
-        if (status) { paginationStatus = status; out.loads += 1; break; }
-      }
+      if (paginationStatus) { out.loads += 1; break; }
       if (out.posts.length <= before) break;
       out.loads += 1;
     }
@@ -218,16 +232,25 @@ async function loadPage(task) {
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
       await page.waitForFunction((n) => document.querySelectorAll("shreddit-feed shreddit-post").length > n,
                                  before, { timeout: 8000 }).catch(() => {});
-      out.posts = await page.evaluate(readListing, INPUT.attrs);
+      const next = await page.evaluate(readListing, INPUT.attrs);
+      paginationStatus = await page.evaluate(failedLoad);
+      // A failed request can empty the feed. Keep what was read.
+      if (!paginationStatus || next.length >= before) out.posts = next;
+      if (paginationStatus) { out.loads += 1; break; }
       if (out.posts.length <= before) break;
       out.loads += 1;
     }
-    if (!out.posts.length) Object.assign(out, await page.evaluate(readGate));
+    if (!out.posts.length) {
+      Object.assign(out, await page.evaluate(readGate));
+      paginationStatus = await page.evaluate(failedLoad);
+    }
   } else if (!denied) {
     await page.waitForFunction(threadReady, INPUT.comment, { timeout: 15000 }).catch((error) => {
       // Only a timeout says the linked comment is absent. Any other failure says nothing about it.
       if (INPUT.comment && !/time.?out|timed out/i.test(String(error))) throw error;
     });
+    if (INPUT.comments > 0 && !INPUT.comment)
+      await page.waitForFunction(commentsReady, undefined, { timeout: 8000 }).catch(() => {});
     Object.assign(out, await page.evaluate(readThread, INPUT.attrs));
     // The page of a comment that does not exist shows the post and no comment section.
     if (INPUT.comment) out.comment_tree = await page.evaluate(() => !!document.querySelector("shreddit-comment-tree"));

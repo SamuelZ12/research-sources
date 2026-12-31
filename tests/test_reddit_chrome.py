@@ -34,8 +34,9 @@ def state_of(fixture):
 class FakeTab:
     """Answers by expression. `pages` maps a URL substring to (state, search posts, thread read)."""
 
-    def __init__(self, pages, new_document=True):
+    def __init__(self, pages, new_document=True, failed=None):
         self.pages = pages
+        self.failed = failed  # the status of a refused request for more results
         self.new_document = new_document
         self.origin = 1000.5
         self.url = "about:blank"
@@ -65,6 +66,10 @@ class FakeTab:
                 return json.loads(expression.split(" ")[2]) != self.origin
             return True
         state, posts, thread = self.current()
+        if "function failedLoad" in expression:
+            return self.failed
+        if "function commentsReady" in expression:
+            return True
         if "function previewReady" in expression:
             return {**state, **(thread or {})}
         if "function readSearch" in expression or "function readListing" in expression:
@@ -81,7 +86,7 @@ class FakeTab:
             return True
         if "shreddit-feed shreddit-post" in expression and ".length >" not in expression:
             return True
-        if ".length >" in expression or "getEntriesByType('resource')" in expression:
+        if ".length >" in expression:
             return None
         if "getEntriesByType('navigation')" in expression:
             return state.get("status")
@@ -127,6 +132,8 @@ def test_page_functions_are_extracted_from_the_ego_script():
         "readThread",
         "readListing",
         "readGate",
+        "failedLoad",
+        "commentsReady",
     ):
         source = reddit_chrome.function(name)
         assert source.startswith(f"function {name}(") and source.endswith("}")
@@ -159,6 +166,50 @@ def test_top_maps_like_the_ego_route(run):
     assert code == 0 and out["ok"] and out["backend"] == "reddit-chrome"
     assert out["items"] == ego["items"] and len(out["items"]) == 5
     assert tab.navigations == ["https://www.reddit.com/r/LocalLLaMA/top/?t=day"] and tab.exited
+
+
+@pytest.mark.parametrize("argv, path, fixture", [(["search", "q"], "/search/", SEARCH),
+                                                 (["top", "LocalLLaMA"], "/top/", TOP)])
+@pytest.mark.parametrize("shown", [True, False])
+def test_a_refused_scroll_is_an_error_that_keeps_the_posts(run, argv, path, fixture, shown):
+    connection.save({}, ADDRESS, False, "reddit-chrome")
+    posts = fixture["posts"] if shown else []
+    code, out = run(argv, FakeTab({path: (state_of(fixture), posts, None)}, failed=429))
+    assert code == 1 and out["error"]["code"] == "rate_limited" and len(out["items"]) == len(posts)
+
+
+@pytest.mark.parametrize("argv, path, fixture", [(["search", "q"], "/search/", SEARCH),
+                                                 (["top", "LocalLLaMA"], "/top/", TOP)])
+def test_a_refused_scroll_that_empties_the_page_keeps_the_posts(run, argv, path, fixture):
+    connection.save({}, ADDRESS, False, "reddit-chrome")
+
+    class Emptied(FakeTab):
+        def evaluate(self, expression):
+            self.scrolled = getattr(self, "scrolled", False) or "scrollTo" in expression
+            if self.scrolled and ("function readSearch" in expression or "function readListing" in expression):
+                return []
+            return super().evaluate(expression)
+
+    code, out = run(argv, Emptied({path: (state_of(fixture), fixture["posts"], None)}, failed=429))
+    assert code == 1 and out["error"]["code"] == "rate_limited" and len(out["items"]) == len(fixture["posts"])
+
+
+def test_search_with_comments_finds_results_that_render_after_the_tabs(run):
+    connection.save({}, ADDRESS, False, "reddit-chrome")
+    thread = SEARCH["posts"][0]["context"]["post"]["id"]
+
+    class Late(FakeTab):
+        def evaluate(self, expression):
+            if "function readSearch" in expression and not self.scrolled:
+                return []
+            self.scrolled = self.scrolled or "scrollTo" in expression
+            return super().evaluate(expression)
+
+    tab = Late({"/search/": (state_of(SEARCH), SEARCH["posts"][:1], None),
+                f"/comments/{thread[3:]}/": ({**state_of(SEARCH), "status": 200}, [], best_thread())})
+    tab.scrolled = False
+    code, out = run(["search", "q", "--with-comments", "1"], tab)
+    assert code == 0 and [item["raw"]["kind"] for item in out["items"]][:2] == ["post", "comment"]
 
 
 def test_empty_feed_with_a_block_phrase_is_no_results(run):

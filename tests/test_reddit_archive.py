@@ -365,3 +365,17 @@ def test_brief_preserves_archive_reply_links(run):
     post, parent, reply = out["items"][:3]
     assert code == 0 and reply["raw"]["depth"] == "1"
     assert reply["raw"]["parent_id"] == parent["id"] and reply["raw"]["post_id"] == post["id"]
+
+
+def test_archive_text_is_not_html_escaped(run):
+    post, tree = json.loads(POST), json.loads(TREE)
+    post["data"][0].update(title="Q&amp;A", selftext="if a &lt; b &amp;&amp; c")
+    tree["data"][0]["data"]["body"] = "&gt; quoted line\n\nAT&amp;T, ?a=1&amp;copy=2"
+    tree["data"][1]["data"]["body"] = "Not encoded: <b> is written &lt;b&gt;"
+    code, out, _ = run(["reddit", "read", "1641krf", "--backend", "arctic-shift"], response(post), response(tree))
+    assert code == 0 and (out["items"][0]["title"], out["items"][0]["text"]) == ("Q&A", "if a < b && c")
+    post["data"][0]["selftext"] = "Not encoded: AT&T is written AT&amp;T"
+    _, plain, _ = run(["reddit", "read", "1641krf", "--backend", "arctic-shift"], response(post), response(tree))
+    assert plain["items"][0]["text"] == "Not encoded: AT&T is written AT&amp;T"
+    assert {item["text"] for item in out["items"][1:]} >= {
+        "> quoted line\n\nAT&T, ?a=1&copy=2", "Not encoded: <b> is written &lt;b&gt;"}
