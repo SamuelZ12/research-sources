@@ -12,9 +12,9 @@ An item's `url` is the Hacker News discussion. The linked article is `raw.url` o
 
 ## Read
 
-`hn read` returns the requested item first, then comments depth-first in posting order, with `raw.depth` and `raw.item.parent_id`.
+`hn read` returns the requested item first, then comments depth-first in posting order (`--comments`, default 50, at most 1,000), with `raw.depth` and `raw.item.parent_id`.
 
-- A link with `#COMMENT_ID` still reads the whole thread. `meta.notes` gives the command for that comment.
+- A link with `#COMMENT_ID` still reads the whole item, with the same comment limit. `meta.notes` gives the command for that comment.
 - Posting order is not a ranking, and Hacker News publishes no comment scores.
 - Comments without text (deleted) are left out.
 - Algolia's tree can omit branches present on Hacker News, even when all fetched comments fit under `--comments`.
