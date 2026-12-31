@@ -735,6 +735,25 @@ def test_read_words_cuts_the_transcript_and_says_so(rsrc):
     assert out["meta"]["notes"] == ["transcript cut to 100 of 558 words (--words)"]
 
 
+def test_read_names_uploaded_captions_in_another_variant(rsrc):
+    track = json.loads(META_UPLOADED)["subtitles"]["en"]
+    tracks = {"en-GB": track, "en-AU": track}
+    code, out = rsrc(["read", UPLOADED], FakeRunner(ok(metadata(language="en", subtitles=tracks)), caption_run(UPLOADED_VTT)))
+
+    assert code == 0 and out["items"][0]["raw"]["transcript"]["track"] == "en-AU"
+    assert out["meta"]["notes"] == ["used the uploaded en-AU captions; there are also en-GB, and YouTube says only en"]
+
+
+def test_read_without_captions_names_uploaded_ones_in_another_variant(rsrc):
+    track = json.loads(META_UPLOADED)["subtitles"]["en"]
+    info = metadata(language="pt-BR", subtitles={"pt-PT": track}, automatic_captions={})
+    code, out = rsrc(["read", UPLOADED], FakeRunner(ok(info)))
+
+    assert code == 0 and out["items"][0]["raw"]["transcript"]["status"] == "original_caption_unavailable"
+    assert out["meta"]["notes"] == ["no transcript: original_caption_unavailable. uploaded captions not used: pt-PT; "
+                                    "the video is in pt-BR"]
+
+
 def test_read_words_equal_to_the_transcript_length_cuts_nothing(rsrc):
     code, out = rsrc(["read", UPLOADED, "--words", "558"], read_uploaded())
 

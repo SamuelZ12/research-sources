@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from rsrc.channels.youtube_original import Unavailable, caption_cues, choose_track, timed_transcript
+from rsrc.channels.youtube_original import Unavailable, caption_cues, choose_track, timed_transcript, variant_note
 
 FIXTURES = Path(__file__).parent / "fixtures"
 UPLOADED_VTT = (FIXTURES / "youtube_uploaded.vtt").read_text(encoding="utf-8")  # C33hJGt-ySg, track en
@@ -183,6 +183,77 @@ def test_uploaded_original_track_wins_over_automatic_and_translated_ones():
                     uploaded={"es": [{"ext": "vtt"}], "en": [{"ext": "vtt"}]})
 
     assert choose_track(info) == ("es", "uploaded", "es")
+
+
+def track_and_note(language, *uploaded, formats=None, automatic=None):
+    bare = language.split("-")[0]
+    info = metadata(language, {bare + "-orig": [caption(bare)], bare: [caption(bare)]} if automatic is None else automatic,
+                    {code: [caption(code)] for code in uploaded}, formats)
+    track, source, resolved = choose_track(info)
+    return track, source, variant_note(info, track, source, resolved)
+
+
+@pytest.mark.parametrize("track", ["en-GB", "en-US", "en-nP7-2PuUl7o"])
+def test_uploaded_captions_of_a_region_or_with_a_name_beat_speech_recognition(track):
+    info = metadata("en", {"en-orig": [caption("en")], "en": [caption("en")]},
+                    uploaded={track: [caption(track)], "fr": [caption("fr")]})
+    assert choose_track(info) == (track, "uploaded", "en")
+    assert variant_note(info, track, "uploaded", "en") is None
+
+
+@pytest.mark.parametrize("language, uploaded, chosen", [
+    ("en-US", ["en-GB", "en"], "en"),
+    ("en-US", ["en-GB", "en-US"], "en-US"),
+    ("en-US", ["en-nP7-2PuUl7o", "en"], "en"),  # a track without a name before one with
+    ("pt-BR", ["pt-PT", "pt-BR"], "pt-BR"),
+    ("zh-Hans", ["zh-Hant", "zh-CN"], "zh-CN"),
+    ("zh-TW", ["zh-Hans", "zh-Hant"], "zh-Hant"),
+])
+def test_the_uploaded_track_that_fits_the_stated_variant_is_chosen(language, uploaded, chosen):
+    for codes in (uploaded, uploaded[::-1]):
+        track, source, note = track_and_note(language, *codes)
+        assert (track, source) == (chosen, "uploaded")
+        assert note is None or chosen not in (language, language.split("-")[0])
+
+
+def test_an_en_us_video_without_speech_recognition_takes_a_plain_en_track():
+    assert track_and_note("en-US", "en", automatic={}) == ("en", "uploaded", None)
+
+
+@pytest.mark.parametrize("language, uploaded, chosen", [("en", ["en-US", "en-GB"], "en-GB"),
+                                                       ("zh", ["zh-Hant", "zh-Hans"], "zh-Hans")])
+def test_a_choice_between_variants_the_video_does_not_settle_is_named(language, uploaded, chosen):
+    for codes in (uploaded, uploaded[::-1]):
+        track, source, note = track_and_note(language, *codes)
+        assert (track, source) == (chosen, "uploaded")
+        assert note == (f"used the uploaded {chosen} captions; there are also {uploaded[0]}, and YouTube says only {language}")
+
+
+def test_a_named_track_in_another_variant_is_named():
+    assert track_and_note("en", "en-AU", "en-GB-nP7-2PuUl7o", "en-AU-nP7-2PuUl7o")[2] == (
+        "used the uploaded en-AU captions; there are also en-GB-nP7-2PuUl7o, and YouTube says only en")
+
+
+def test_bare_audio_does_not_hide_the_stated_variant():
+    track, source, note = track_and_note("pt-BR", "pt-PT", formats=[audio("pt", 10)])
+    assert (track, source) == ("pt-orig", "automatic") and "pt-PT" in note
+
+
+def test_the_audio_marked_original_settles_the_variant():
+    track, source, note = track_and_note("en", "en-GB", "en-US", formats=[audio("en-US", 10)])
+    assert (track, source, note) == ("en-US", "uploaded", None)
+
+
+@pytest.mark.parametrize("language, uploaded", [("pt-BR", "pt-PT"), ("zh-Hans", "zh-Hant"), ("zh-CN", "zh-TW")])
+def test_captions_in_another_variant_are_never_passed_off_as_the_original(language, uploaded):
+    track, source, note = track_and_note(language, uploaded)
+    assert (track, source) == (language.split("-")[0] + "-orig", "automatic")
+    assert note == f"uploaded captions not used: {uploaded}; the video is in {language}"
+
+
+@pytest.mark.parametrize("code", ["en-", "en--", "en-\n", "en-GB-"])
+def test_an_odd_track_code_does_not_break_the_choice(code):
+    assert track_and_note("en", "en", code)[:2] == ("en", "uploaded")
 
 
 def test_automatic_original_is_found_without_a_stated_language():

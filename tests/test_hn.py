@@ -680,3 +680,12 @@ def test_brief_read_reports_available_comments_and_omits_repeated_html(rsrc):
     assert code == 0 and out["meta"]["returned"] == 2 and out["meta"]["readable_comments"] == 128
     assert "rsrc hn read <id> --comments 128" in out["meta"]["help"]
     assert out["items"][1]["raw"] == {"depth": 1}
+
+
+@pytest.mark.parametrize("linked, missing", [("2", ""), ("3", ", which is not among these")])
+def test_a_context_link_names_its_comment(rsrc, linked, missing):
+    tree = {"id": 1, "text": None, "children": [{"id": n, "children": [], "text": "x"} for n in (2, 3)]}
+    url = f"https://news.ycombinator.com/item?id=1#{linked}"
+    code, out = rsrc(["read", url, "--comments", "1"], FakeTransport(answer(tree)))
+    assert code == 0 and out["meta"]["notes"][1:] == [
+        f"The link names comment {linked}{missing}. To read it with its replies, run: rsrc hn read {linked}"]

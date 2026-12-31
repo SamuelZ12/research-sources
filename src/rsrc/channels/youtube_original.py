@@ -32,9 +32,10 @@ _LANGUAGE = re.compile(r"[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*")
 class Unavailable(Exception):
     """The policy gives no transcript; `status` is the reason."""
 
-    def __init__(self, status: str):
+    def __init__(self, status: str, note: str | None = None):
         super().__init__(status)
         self.status = status
+        self.note = note
 
 
 def marked_original(info: dict) -> set[str]:
@@ -80,9 +81,62 @@ def _translated(row: dict) -> bool:
         return True
 
 
+_SCRIPTS = {"CN": "Hans", "SG": "Hans", "MY": "Hans", "TW": "Hant", "HK": "Hant", "MO": "Hant"}
+
+
+def _variant(code: str) -> tuple[str | None, str | None, bool]:
+    """(script, region, whether a name follows) of a caption code. YouTube adds the name an uploader
+    gave a track to its code (`en-nP7-2PuUl7o`)."""
+    script, region, rest = re.fullmatch(r"[^-]+(?:-([A-Z][a-z]{3}))?(?:-([A-Z]{2}|\d{3}))?(?:-(.*))?", code, re.S).groups()
+    if region in _SCRIPTS and code.startswith("zh"):  # zh-TW is written as zh-Hant is
+        script, region = script or _SCRIPTS[region], None
+    return script, region, rest is not None
+
+
+def _spoken(info: dict, language: str) -> str:
+    """The most exact code known for the speech: caption codes can be bare (pt) where the audio's or
+    the video's own language names a region (pt-BR)."""
+    marked = marked_original(info)
+    for code in (language, *(marked if len(marked) == 1 else ()), info.get("language")):
+        if (isinstance(code, str) and _LANGUAGE.fullmatch(code) and code.split("-")[0] == language.split("-")[0]
+                and any(_variant(code)[:2])):
+            return code
+    return language
+
+
+def _uploaded_codes(info: dict, language: str) -> tuple[list[str], list[str]]:
+    """The uploaded tracks in `language`, best first, and those in another variant of it (pt-PT for
+    pt-BR, zh-Hant for zh-Hans), which can be translations. A track that leaves out the region or
+    script, or names one the video leaves out, is in the video's language."""
+    spoken = _spoken(info, language)
+    script, region, _ = _variant(spoken)
+    same, other = [], []
+    for code, rows in info["subtitles"].items():
+        if rows and code.split("-")[0] == language.split("-")[0]:
+            theirs = _variant(code)
+            clash = any(a and b and a != b for a, b in zip((script, region), theirs))
+            (other if clash and code != language else same).append(code)
+    same.sort(key=lambda code: (code != language, code != spoken, _variant(code)[2], len(code), code))
+    return same, sorted(other)
+
+
+def variant_note(info: dict, track: str | None, source: str | None, language: str) -> str | None:
+    """What to say when the uploader supplied captions in several variants of the video's language, or
+    only in one the video is not in."""
+    same, other = _uploaded_codes(info, language)
+    spoken = _spoken(info, language)
+    if source == "automatic" and (unused := same + other):
+        return f"uploaded captions not used: {', '.join(unused)}; the video is in {spoken}"
+    rivals = [code for code in same if code != track and not (_variant(code)[2] and _variant(code)[:2] in
+                                                              ((None, None), _variant(track or code)[:2]))]
+    if source == "uploaded" and track not in (language, spoken) and rivals:
+        return f"used the uploaded {track} captions; there are also {', '.join(rivals)}, and YouTube says only {spoken}"
+    return None
+
+
 def choose_track(info: dict) -> tuple[str | None, str | None, str]:
     """(track code, "uploaded" or "automatic", language) for the caption track in the video's own
-    language; (None, None, language) when the video has no caption track at all.
+    language, an uploaded one first; (None, None, language) when the video has no caption track at all.
 
     Raises Unavailable when the maps are malformed, the language cannot be told, or the only
     tracks are translations or in another language."""
@@ -95,14 +149,16 @@ def choose_track(info: dict) -> tuple[str | None, str | None, str]:
     language = _original(info, originals) if originals else info.get("language")
     if not isinstance(language, str) or not _LANGUAGE.fullmatch(language):
         raise Unavailable("unknown_original_language")
-    for source, tracks, codes in (("uploaded", uploaded, (language,)),
+    for source, tracks, codes in (("uploaded", uploaded, _uploaded_codes(info, language)[0]),
                                   ("automatic", automatic, (language + "-orig", language))):
         for code in codes:
             rows = tracks.get(code, [])
             if rows and all(isinstance(row, dict) for row in rows) and not any(_translated(row) for row in rows):
                 return code, source, language
     if any(rows for m in maps for rows in m.values()):
-        raise Unavailable("original_caption_unavailable")
+        other = _uploaded_codes(info, language)[1]
+        raise Unavailable("original_caption_unavailable",
+                          variant_note(info, None, "automatic", language) if other else None)
     return None, None, language
 
 

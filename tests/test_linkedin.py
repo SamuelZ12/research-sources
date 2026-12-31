@@ -350,3 +350,30 @@ def test_brief_includes_video_transcript(capsys):
     assert cli.main(["linkedin", "read", ALIAS, "--brief"], ctx) == 0
     post = json.loads(capsys.readouterr().out)["items"][0]
     assert post["raw"]["transcript"]["text"] == transcript[:1000]
+
+
+def test_brief_keeps_a_profile(capsys):
+    _, full, _ = read_profile(capsys, PROFILE_URL, (200, PROFILE))
+    whole = full["items"][0]["raw"]
+    assert cli.main(["linkedin", "profile", PROFILE_URL, "--brief"], cli.Context(environ={}, transport=lambda *_: (200, PROFILE))) == 0
+    raw = json.loads(capsys.readouterr().out)["items"][0]["raw"]
+    assert raw["works_for"] and raw["education"] and raw["location"]
+    assert raw == {k: v for k, v in whole.items() if k != "image" and v is not None}
+
+
+@pytest.mark.parametrize("sent, text", [
+    ("R&amp;D lead.<br><br>Ask me.", "R&D lead.\n\nAsk me."),
+    ("One line.\\nAnother, 5 < 6.", "One line.\nAnother, 5 < 6."),
+])
+def test_the_about_text_has_no_html(capsys, sent, text):
+    body = PROFILE.replace(b'"description":"Building agents for everyone."', f'"description":"{sent}"'.encode())
+    assert body != PROFILE
+    _, out, _ = read_profile(capsys, PROFILE_URL, (200, body))
+    assert out["items"][0]["text"] == text
+
+
+def test_a_name_ending_in_s_is_read_from_the_summary(capsys):
+    body = re.sub(rb',\{"@context":"http://schema.org","@type":"Person".*?\}\]\}</script>', b"]}</script>", PROFILE, flags=re.S)
+    body = body.replace("Alex Example\u2019s profile".encode(), "Alex Williams\u2019 profile".encode())
+    code, out, _ = read_profile(capsys, PROFILE_URL, (200, body))
+    assert code == 0 and out["items"][0]["author"] == "Alex Williams"

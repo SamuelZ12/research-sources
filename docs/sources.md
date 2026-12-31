@@ -49,7 +49,7 @@ FxTwitter's search has failed since 2026-11-19, and FxTwitter's API specificatio
 
 `rsrc x thread` takes a status URL or post ID and returns the author's self-thread in order, starting with the first post. FxTwitter can return only part of a long thread. [X reference](../skills/research-sources/references/x.md#one-self-thread) explains how to check for more posts.
 
-On X search, `--limit` caps unique posts across all windows and `--per-window` caps each window (defaults to the total limit if given, otherwise 20). Timeline follows the search order with a shared budget of one to five requests (at least three for a browser timeline). With no explicit backend, a single route that fails setup before sending a request can fall back to FxTwitter. Signed-in records expand links where X supplies the destination. A confirmed missing post returns `not_found`, with the reason when available.
+On X search, `--limit` caps unique posts across all windows and `--per-window` caps each window (defaults to the total limit if given, otherwise 20). Timeline follows the search order with a shared budget of one to five requests (at least three for a browser timeline). If a later page fails, the posts already read stay in `items` beside the error. With no explicit backend, a single route that fails setup before sending a request can fall back to FxTwitter. Signed-in records expand links where X supplies the destination. A confirmed missing post returns `not_found`, with the reason when available.
 
 ## Reddit
 
@@ -75,7 +75,7 @@ A comment permalink makes `reddit read` return the post and the linked comment f
 
 A `youtube read` transcript comes in lines of about 20 seconds, each led by its start time. YouTube search dates are approximate calendar dates inferred from the age shown in results, or null if unavailable. When results arrive without channel names, search looks each one up through YouTube's public oEmbed endpoint and reports recovered and unavailable names in `meta.notes`.
 
-A video read selects original-language captions. It may fall back to a second yt-dlp run for captions. A rate limit or bot check stops the read.
+A video read selects original-language captions, uploaded ones before machine ones. When only another regional variant is uploaded, it is not used and `meta.notes` says so. It may fall back to a second yt-dlp run for captions. A rate limit or bot check stops the read.
 
 ## App Store
 
@@ -83,7 +83,7 @@ Read an iOS or Mac app by ID or URL to get the listing followed by written revie
 
 ## Instagram
 
-`rsrc instagram search QUERY` returns up to 48 posts and reels with dates and counts. `rsrc instagram read URL` reads a public post, resolves its media through FastDL and tries to add counts and 20 top-level comments. Search and comments use the Instagram account signed in to Ego Lite. Use `--comments 0` for a public read without that login.
+`rsrc instagram search QUERY` returns up to 48 posts and reels with dates and counts. `rsrc instagram read URL` reads a public post, resolves its media through FastDL and tries to add counts and 20 top-level comments. Search and comments use the Instagram account signed in to Ego Lite. Use `--comments 0` for a public read without that login. A `/share/` link returns `usage`: pass the post URL it opens.
 
 Use `--download DIR` to save the expiring links in `raw.media` as local files. Run `rsrc check instagram` to test the public read and login. See the [Instagram limits and errors](../skills/research-sources/references/instagram.md).
 
