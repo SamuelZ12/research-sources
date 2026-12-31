@@ -744,6 +744,16 @@ def test_read_names_uploaded_captions_in_another_variant(rsrc):
     assert out["meta"]["notes"] == ["used the uploaded en-AU captions; there are also en-GB, and YouTube says only en"]
 
 
+def test_captions_that_could_not_be_fetched_are_not_called_used(rsrc, caption_http):
+    caption_http("", 429)
+    info = json.loads(with_caption_url(META_UPLOADED, "subtitles", "en"))
+    track = info["subtitles"]["en"]
+    code, out = rsrc(["read", UPLOADED], FakeRunner(ok(json.dumps({**info, "language": "en",
+                                                                   "subtitles": {"en-GB": track, "en-AU": track}}))))
+    assert code == 1 and out["error"]["code"] == "rate_limited"
+    assert not any("used the uploaded" in note for note in out["meta"]["notes"])
+
+
 def test_read_without_captions_names_uploaded_ones_in_another_variant(rsrc):
     track = json.loads(META_UPLOADED)["subtitles"]["en"]
     info = metadata(language="pt-BR", subtitles={"pt-PT": track}, automatic_captions={})

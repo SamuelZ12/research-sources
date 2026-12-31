@@ -433,8 +433,6 @@ def _transcript(ytdlp: _YtDlp, video_id: str, info: dict, words: int, notes: lis
         if warning is not None:
             raise policy.Unavailable("incomplete_metadata")
         track, source, record["language"] = policy.choose_track(info)
-        if note := policy.variant_note(info, track, source, record["language"]):
-            notes.append(note)
         if track is None:
             cues, made = _recognise(ytdlp, video_id, info, record["language"])
         else:
@@ -444,6 +442,8 @@ def _transcript(ytdlp: _YtDlp, video_id: str, info: dict, words: int, notes: lis
         text, spoken = policy.timed_transcript(cues, words)
         if not spoken:
             raise policy.Unavailable("transcript_empty")
+        if note := policy.variant_note(info, track, source, record["language"]):
+            notes.append(note)
     except policy.Unavailable as refusal:
         record["status"] = refusal.status
         notes.append(f"no transcript: {refusal.status}" + (f". {refusal.note}" if refusal.note else ""))
