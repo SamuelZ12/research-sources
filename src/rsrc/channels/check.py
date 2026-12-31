@@ -1,5 +1,6 @@
 import argparse
 import json
+import shutil
 import stat
 import time
 from types import SimpleNamespace
@@ -12,7 +13,7 @@ from rsrc.channels import reddit as rc
 from rsrc.channels import reddit_archive
 from rsrc.channels import x as xc
 from rsrc.channels import youtube as ytc
-from rsrc.channels.x import auth, connection, fx, search
+from rsrc.channels.x import auth, browser, connection, fx, search
 from rsrc.http import CapReached, Client, HttpError
 
 CHANNEL = "check"
@@ -122,6 +123,9 @@ def probe_x(ctx, live: bool, attempts: list) -> tuple[str, dict]:
             raise _Failed("config", str(e), raw) from None
     if order[0] == "x-chrome" and not raw["x_chrome"]["configured"]:
         raise _Failed("config", "Chrome is not configured. Run rsrc x connect.", raw)
+    if order[0] == "x-browser" and not shutil.which("ego-browser", path=ctx.environ.get("PATH")):
+        raw["x_graphql"] = "unchecked"
+        raise _Failed("config", browser.missing(), raw)
     labels = {"x-chrome": "x-chrome with Google Chrome", "fxtwitter": "fxtwitter (no login)", "x-graphql": "x-graphql with your X session",
               "x-browser": "x-browser with the X account signed in to Ego Lite"}
     searching = f"search via {labels[order[0]]}"

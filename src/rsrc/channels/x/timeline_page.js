@@ -16,15 +16,17 @@ async ({handle,limit,maxRequests,reserve,application,ops,resume}) => {
     const query = new URLSearchParams({variables:JSON.stringify(variables), features:JSON.stringify(op.features),
       fieldToggles:JSON.stringify(op.toggles)});
     requests++;
-    const resp = await fetch("/i/api/graphql/"+op.id+"/"+name+"?"+query, {credentials:"same-origin",redirect:"error",
+    const drop = error => { throw Error(lost(error)); };
+    const resp = await fetch("/i/api/graphql/"+op.id+"/"+name+"?"+query, {credentials:"same-origin",redirect:"manual",
       cache:"no-store",signal:AbortSignal.timeout(10000), headers:{authorization:"Bearer "+application,
-        "x-csrf-token":csrf.value,"x-twitter-auth-type":"OAuth2Session","x-twitter-active-user":"yes"}});
+        "x-csrf-token":csrf.value,"x-twitter-auth-type":"OAuth2Session","x-twitter-active-user":"yes"}}).catch(drop);
+    if (resp.type === "opaqueredirect") throw Error("blocked");
     const current = readRate(resp);
     if (resp.status === 429) throw Object.assign(Error("rate_limited"), {rate: current});
     if (resp.headers.get("content-type")?.includes("html")) throw Error("blocked");
     if ([401,403].includes(resp.status)) throw Error("auth_failed");
     if (!resp.ok) throw Error("upstream_error");
-    const doc = await resp.json();
+    const doc = await resp.json().catch(drop);
     if (doc.errors?.length) {
       const codes = doc.errors.map(e => Number(e.code));
       if (codes.includes(88)) throw Object.assign(Error("rate_limited"), {rate: current});
@@ -58,10 +60,11 @@ async ({handle,limit,maxRequests,reserve,application,ops,resume}) => {
     }
     return account;
   }
+  let account = resume?.account;
+  const tweets = new Map((resume?.tweets || []).map(entry => [entry.tweet.rest_id, entry]));
   try {
-    const account = resume?.account || await lookup();
+    account ||= await lookup();
     const screen_name = account.core.screen_name;
-    const tweets = new Map((resume?.tweets || []).map(entry => [entry.tweet.rest_id, entry]));
     let cursor = resume?.cursor;
     while (true) {
       if (rate && rate.remaining !== null && rate.remaining <= reserve)
@@ -112,8 +115,9 @@ async ({handle,limit,maxRequests,reserve,application,ops,resume}) => {
     return {error: "upstream_error", requests};
   } catch (error) {
     if (["no_account", "suspended"].includes(error.message)) return {error: "not_found", reason: error.message, requests};
-    if (error.message === "rate_limited") return {error: "rate_limited", rate: error.rate, requests};
-    return {error:["auth_failed","blocked","upstream_error"].includes(error.message)
-      ? error.message : error.name === "TimeoutError" ? "timeout" : "blocked", requests};
+    const read = account ? {account, tweets: [...tweets.values()]} : {};
+    if (error.message === "rate_limited") return {...read, error: "rate_limited", rate: error.rate, requests};
+    return {...read, error: ["auth_failed", "blocked", "timeout", "network_error"].includes(error.message)
+      ? error.message : "upstream_error", requests};
   }
 }

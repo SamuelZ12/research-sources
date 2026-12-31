@@ -336,7 +336,10 @@ def run_thread(args, ctx) -> dict:
         notes.append(f"FxTwitter may have cut the thread short. The numbering indicates {total} posts.")
     elif count == 1:
         notes.append("FxTwitter shows no self-thread for this post")
-    if parent:
+    if fx.is_tombstone(parent):
+        reason = fx.TOMBSTONE_LABELS.get(str(parent.get("reason")), "post unavailable")
+        notes.append(f"Replies to a post FxTwitter could not show ({reason})")
+    elif parent:
         author = parent["author"]
         notes.append(f"Replies to @{author}: https://x.com/{author}/status/{parent['id']}")
     return env.envelope(CHANNEL, "thread", input, FX_BACKEND, map(to_item, records),
@@ -388,10 +391,10 @@ def run_timeline(args, ctx) -> dict:
         order = (args.backend,) if args.backend else load_search_order(ctx.environ)
     except CookieError as e:
         return env.envelope(CHANNEL, "timeline", input, None, error=env.error(e.code, str(e)))
-    attempts, notes = [], []
+    attempts, notes, failures = [], [], []
     remaining = args.max_requests
     for backend in order:
-        result = _timeline_attempt(backend, handle, args.limit, remaining, ctx, input, args.wait)
+        result, count = _timeline_attempt(backend, handle, args.limit, remaining, ctx, input, args.wait)
         attempt = result["meta"]["attempts"][0]
         attempts.append(attempt)
         remaining -= attempt["requests"]
@@ -400,22 +403,32 @@ def run_timeline(args, ctx) -> dict:
         if (backend != "x-chrome" and not args.backend and result["error"]["code"] == "config"
                 and len(order) == 1 and not attempt["requests"]):
             notes += [*result["meta"]["notes"], str(result["error"]["message"])]
-            result = _timeline_attempt(FX_BACKEND, handle, args.limit, remaining, ctx, input)
+            result, _ = _timeline_attempt(FX_BACKEND, handle, args.limit, remaining, ctx, input)
             attempts.extend(result["meta"]["attempts"])
             break
         if result["error"]["code"] not in FALLBACK_ON or backend == order[-1]:
             break
+        failures.append((result, count))
         notes += [*result["meta"]["notes"], f"{backend}: {result['error']['message']}"]
+    if not result["ok"] and failures:
+        # Every route failed. The last one's error stands, and the items of whichever route read most.
+        most, count = max((*failures, (result, count)), key=lambda run: (run[1], len(run[0]["items"])))
+        if most is not result and most["items"]:
+            result["items"] = most["items"]
+            if "warning" in result:
+                result["warning"] = cap_warning("timeline", count, args.limit)
+            result["meta"]["notes"].append(f"The items are the ones {most['backend']} returned before it failed.")
     result["meta"]["attempts"] = attempts
     result["meta"]["notes"] = notes + result["meta"]["notes"]
     return result
 
 
 def _timeline_attempt(backend, handle, limit, remaining, ctx, input, wait=False):
+    """One route's envelope, and how many of its items are posts (the account is not one)."""
     client = Client(transport=ctx.transport, sleep=ctx.sleep, max_requests=remaining,
                     min_interval=1 if backend == FX_BACKEND else 0)
     notes = []
-    posts, account, error, capped = [], None, None, False
+    posts, account, error, capped, found = [], None, None, False, {}
     meta = {"notes": notes}
     started = time.monotonic()
     try:
@@ -428,17 +441,14 @@ def _timeline_attempt(backend, handle, limit, remaining, ctx, input, wait=False)
         else:
             if backend in ("x-chrome", "x-browser"):
                 session = browser.session_for(backend, client, ctx.environ, notes, wait)
-                author, records, meta["truncated"] = browser.timeline(session, handle, limit)
+                meta["truncated"] = browser.timeline(session, handle, limit, found)
                 capped = meta["truncated"] == "request_cap"
                 if meta["truncated"] == "rate_limited":
                     meta["retry_at"] = browser.account.retry_at(session.paused_until)
             else:
                 cookies = load_cookies(ctx.environ)
                 with client.reuse_https("x.com"):
-                    author, records, capped = timeline.timeline(client, cookies, handle, limit)
-            account = account_item(author)
-            account["source"] = backend
-            posts = [to_item(record) for record in records]
+                    capped = timeline.timeline(client, cookies, handle, limit, found)
     except CapReached:
         capped = True
         if not posts:
@@ -447,14 +457,18 @@ def _timeline_attempt(backend, handle, limit, remaining, ctx, input, wait=False)
         error = env.error(e.code, str(e))
         if isinstance(e, browser.BrowserError) and e.retry_at:
             meta["retry_at"] = e.retry_at
+    if found:
+        account = account_item(found["account"]) | {"source": backend}
+        posts = [to_item(record) for record in found["posts"].values()]
     outcome = error["code"] if error else "ok" if posts or account else "no_results"
     meta["attempts"] = [_attempt(backend, outcome, client, started)]
     if capped:
         meta["truncated"] = "request_cap"
     if posts and not account and not error:
         meta["notes"] = [f"none of the {len(posts)} posts is by @{handle} (reposts only), so there is no account item"]
+    warning = cap_warning("timeline", len(posts), limit) if capped else None
     return env.envelope(CHANNEL, "timeline", input, backend, [account, *posts] if account else posts,
-                        meta=meta, error=error, warning=cap_warning("timeline", len(posts), limit) if capped else None)
+                        meta=meta, error=error, warning=warning), len(posts)
 
 
 # --- mapping -------------------------------------------------------------------

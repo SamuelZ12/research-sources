@@ -39,7 +39,9 @@ def profile_record(user):
                         if website.get("expanded_url") else None)
 
 
-def timeline(client, cookies, handle, limit):
+def timeline(client, cookies, handle, limit, found):
+    """Fill `found` with the account and its posts as they arrive, so a later failure keeps them.
+    Returns whether the request cap stopped the timeline."""
     ops = json.loads(Path(__file__).with_name("timeline_ops.json").read_text(encoding="utf-8"))
     headers = search.headers(cookies)
 
@@ -77,10 +79,11 @@ def timeline(client, cookies, handle, limit):
     if (name or "").lower() != handle.lower():
         raise HttpError("X returned a different or unavailable account")
     posts = {}
+    found.update(account=account, posts=posts)
     cursor = None
     while len(posts) < limit:
         if posts and client.requests_made >= client.max_requests:
-            return account, list(posts.values()), True
+            return True
         variables = dict(userId=user["rest_id"], count=min(100, limit - len(posts)), withVoice=True,
                          includePromotedContent=False, withQuickPromoteEligibilityTweetFields=True)
         if cursor:
@@ -122,7 +125,7 @@ def timeline(client, cookies, handle, limit):
                         record["reposted_by"] = name
                     posts[record["id"]] = record
                     if len(posts) == limit:
-                        return account, list(posts.values()), False
+                        return False
         # X ends a timeline with a page of cursors only, its bottom cursor repeating the last one (seen 2026-12-09).
         if not next_cursor or (next_cursor == cursor and not listed):
             if not posts and account["statuses"] != 0:
@@ -131,4 +134,4 @@ def timeline(client, cookies, handle, limit):
         if next_cursor == cursor:
             raise HttpError("X repeated its timeline cursor")
         cursor = next_cursor
-    return account, list(posts.values()), False
+    return False

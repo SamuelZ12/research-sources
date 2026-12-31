@@ -27,9 +27,11 @@ MAX_BYTES = 512 * 1024 * 1024
 MEDIA_TYPES = {".mp4": "video", ".jpg": "image", ".jpeg": "image",
                ".png": "image", ".webp": "image"}
 POST_PATH = re.compile(
-    r"/(?:(?P<handle>[\w.]+)/(?=(?:reel|p)/))?"
+    r"/(?:(?!share/)(?P<handle>[\w.]+)/(?=(?:reel|p)/))?"
     r"(?P<kind>reels?|p|tv|video)/(?P<id>[\w-]+)/?", re.ASCII
 )
+# The public preview uses no session, so signing in to Ego Lite cannot get past Instagram's wall.
+NO_LOGIN = "The public read never uses the Ego Lite login, so signing in there changes nothing."
 # Where a post page names its account when og:url does not (seen 2026-12-09):
 # twitter:title "ARCHETYPE (@archetype.concept) • Instagram video" and
 # og:description "568 likes, 3 comments - archetype.concept on November 3, 2026: ...".
@@ -102,13 +104,15 @@ def _metadata(ctx, url, identity):
     transport = http.single_hop_transport if ctx.transport is http.urllib_transport else ctx.transport
     client = http.Client(min_interval=1, max_requests=1, transport=transport)
     status, headers, body = client.request_with_headers("GET", url, {"User-Agent": "facebookexternalhit/1.1"})
+    if status == 401:
+        raise http.Blocked("Instagram asked this logged-out request for a login (HTTP 401). " + NO_LOGIN)
     http.raise_refusal(status, b"", "Instagram")
     if 300 <= status < 400:
         location = urlsplit(headers.get("Location", ""))
         if location.path.rstrip("/") == "/accounts/login":
             if "is_from_rle" in parse_qs(location.query, keep_blank_values=True):
                 raise http.RateLimited("Instagram redirected to a rate-limit login page. Wait before retrying.")
-            raise http.AuthError("Instagram redirected to login.")
+            raise http.Blocked("Instagram redirected this logged-out request to its login page. " + NO_LOGIN)
         raise http.Blocked("Instagram redirected the public post request.")
     if status in (404, 410):
         raise http.NotFound(f"Instagram does not have a public post at this address (HTTP {status}).")
@@ -125,7 +129,7 @@ def _metadata(ctx, url, identity):
         raise http.Blocked("Instagram showed a block or login page.")
     if not handle or "og:title" not in page.og:
         if re.match(r"(?:log in|login|sign in)\b", page.title.strip(), re.I):
-            raise http.AuthError("Instagram showed a login page.")
+            raise http.Blocked("Instagram answered this logged-out request with its login page. " + NO_LOGIN)
         # Instagram answers a missing post with HTTP 200 and its error page (seen 2026-12-08).
         if '"pageID":"httpErrorPage"' in text:
             raise http.NotFound("Instagram does not have a public post at this address (error page).")
@@ -294,7 +298,8 @@ def run(args, ctx):
         return env.usage("instagram", "read", "--comments must be between 0 and 100")
     match = target(args.url)
     if not match:
-        return env.usage("instagram", "read", "Supply an instagram.com post or reel URL.")
+        return env.usage("instagram", "read", "Supply an instagram.com post or reel URL. For a /share/ link, "
+                         "open it in a browser and pass the full /p/ or /reel/ URL it lands on.")
     identity = match["id"]
     kind = "reel" if match["kind"] in ("reels", "video") else match["kind"]
     url = f"https://www.instagram.com/{kind}/{identity}/"

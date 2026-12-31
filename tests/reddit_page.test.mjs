@@ -377,12 +377,12 @@ function listingReplay(feed, extra = {}) {
   return { document, window, page };
 }
 
-async function runListing(replay, input) {
+async function runListing(replay, input, resources = []) {
   let printed;
   await runInNewContext(`(async () => { ${source} })()`, {
     document: replay.document, window: replay.window,
     location: { href: "https://www.reddit.com/r/x/top/?t=day", pathname: "/r/x/top/" },
-    performance: { getEntriesByType: () => [{ responseStatus: 200 }] },
+    performance: { now: () => 1000, getEntriesByType: (type) => type === "resource" ? resources : [{ responseStatus: 200 }] },
     INPUT: { action: "listing", url: "https://www.reddit.com/r/x/top/?t=day", max_scrolls: 4,
              attrs: ["id", "permalink", "score"], ...input },
     console: { log(line) { printed = line; } },
@@ -414,3 +414,159 @@ test("an empty feed reports the community gate that replaced it and never scroll
   assert.equal(out.loads, 1);
   assert.equal(out.community_gate, "r/x is a private community");
 });
+
+const answered = (path, responseStatus) => ({ name: "https://www.reddit.com" + path, responseStatus });
+
+// A results page whose results render `late` waits after its tabs, and whose scrolls bring nothing new.
+async function runSearch(input, { late = 0, resources = [] } = {}) {
+  let waits = 0, printed;
+  const unit = { getAttribute: () => null, closest: () => null, querySelector: () => null, querySelectorAll: () => [] };
+  const page = {
+    async goto() {},
+    async evaluate(fn, arg) { return fn(arg); },
+    async waitForSelector() {},
+    async waitForFunction() { waits++; },
+  };
+  await runInNewContext(`(async () => { ${source} })()`, {
+    document: {
+      title: "", body: { innerText: "", scrollHeight: 100 },
+      querySelector: (selector) => selector === "search-results-page-tabs" ? {} : null,
+      querySelectorAll: () => waits >= late ? [unit] : [],
+    },
+    window: { scrollTo() {} }, location: { href: "https://www.reddit.com/search/", pathname: "/search/" },
+    performance: { now: () => 1000, getEntriesByType: (type) => type === "resource" ? resources : [{ responseStatus: 200 }] },
+    INPUT: { action: "search", limit: 5, max_scrolls: 4, ...input },
+    console: { log(line) { printed = line; } },
+    taskSpace: () => ({ page: () => page, async finish() {} }),
+  });
+  return JSON.parse(printed.slice("RSRC_REDDIT ".length));
+}
+
+for (const comment_search of [false, true]) {
+  test(`results that render after the tabs are found (with comments: ${comment_search})`, async () => {
+    assert.equal((await runSearch({ comment_search }, { late: 1 })).posts.length, 1);
+  });
+}
+
+const MORE_RESULTS = "/svc/shreddit/search/?cursor=x", MORE_POSTS = "/svc/shreddit/community-more-posts/top/?after=x";
+
+for (const status of [429, 403]) {
+  test(`HTTP ${status} on a request for more results is the page's status`, async () => {
+    assert.equal((await runSearch({}, { resources: [answered(MORE_RESULTS, status)] })).status, status);
+    const top = await runListing(listingReplay([1, 2]), { limit: 5 }, [answered(MORE_POSTS, status)]);
+    assert.equal(top.status, status);
+    assert.equal(top.posts.length, 4);
+    assert.equal((await runListing(listingReplay([]), { limit: 5 }, [answered(MORE_POSTS, status)])).status, status);
+  });
+}
+
+test("HTTP 503 on a request for more results counts only when no posts came", async () => {
+  assert.equal((await runSearch({}, { resources: [answered(MORE_RESULTS, 503)] })).status, 503);
+  assert.equal((await runListing(listingReplay([]), { limit: 5 }, [answered(MORE_POSTS, 503)])).status, 503);
+  const stuck = await runListing({ ...listingReplay([1, 2]), window: { scrollTo() {} } }, { limit: 5 }, [answered(MORE_POSTS, 503)]);
+  assert.deepEqual([stuck.status, stuck.posts.length], [503, 2]);
+  const grown = await runListing(listingReplay([1, 2]), { limit: 5 }, [answered(MORE_POSTS, 503)]);
+  assert.deepEqual([grown.status, grown.posts.length], [200, 6]);
+  // A later scroll that adds nothing does not bring an error back that new posts made up for.
+  for (const [responseEnd, status] of [[900, 200], [1100, 503]]) {
+    const replay = listingReplay([1, 2]);
+    const { scrollTo } = replay.window;
+    let scrolls = 0;
+    replay.window.scrollTo = () => { if (!scrolls++) scrollTo(); };
+    const ended = await runListing(replay, { limit: 5 }, [{ ...answered(MORE_POSTS, 503), responseEnd }]);
+    assert.deepEqual([ended.status, ended.posts.length], [status, 4]);
+  }
+  // The page asked again and got an answer: nothing is missing.
+  assert.equal((await runSearch({}, { resources: [answered(MORE_RESULTS, 503), answered(MORE_RESULTS, 200)] })).status, 200);
+});
+
+for (const path of ["/svc/shreddit/comments/r/x/t3_1y0zet7?render-mode=partial", "/svc/shreddit/more-comments/r/x/t3_1y0zet7"]) {
+  test(`a refusal of ${path.split("/")[3]} is the read's comments_status`, async () => {
+    let printed;
+    const document = threadDocument("48", []);
+    document.querySelector("shreddit-post").getClientRects = () => [{}];
+    await runInNewContext(`(async () => { ${source} })()`, {
+      document, location: { href: "", pathname: "/comments/1y0zet7" },
+      performance: { getEntriesByType: (type) => type === "resource" ? [answered(path, 429)] : [{ responseStatus: 200 }] },
+      INPUT: { action: "read", comments: 20, attrs: { post: ["id"], comment: ["thingid"] } },
+      console: { log(line) { printed = line; } },
+      taskSpace: () => ({ page: () => ({ async goto() {}, async evaluate(fn, arg) { return fn(arg); }, async waitForFunction() {} }),
+                          async finish() {} }),
+    });
+    const out = JSON.parse(printed.slice("RSRC_REDDIT ".length));
+    assert.deepEqual([out.status, out.comments_status], [200, 429]);
+  });
+}
+
+test("a refused scroll that empties a feed keeps the posts read", async () => {
+  const replay = listingReplay([1, 2]);
+  const { querySelectorAll } = replay.document;
+  let scrolled = false;
+  replay.window = { scrollTo() { scrolled = true; } };
+  replay.document.querySelectorAll = (selector) => scrolled ? [] : querySelectorAll(selector);
+  const out = await runListing(replay, { limit: 5 }, [answered(MORE_POSTS, 429)]);
+  assert.deepEqual([out.status, out.posts.length], [429, 2]);
+});
+
+// Two posts grow to four beside a 503, then the next scroll leaves `left` of them.
+for (const [left, status] of [[0, 503], [1, 503]]) {
+  test(`a feed that shrinks to ${left} after a forgiven 503 keeps the posts and reports it`, async () => {
+    const replay = listingReplay([1, 2]);
+    const { document, window: { scrollTo } } = replay;
+    const { querySelectorAll } = document;
+    let scrolls = 0;
+    replay.window = { scrollTo() { if (!scrolls++) scrollTo(); } };
+    document.querySelectorAll = (selector) => scrolls > 1 ? querySelectorAll(selector).slice(0, left) : querySelectorAll(selector);
+    const out = await runListing(replay, { limit: 9 }, [{ ...answered(MORE_POSTS, 503), responseEnd: 900 }]);
+    assert.deepEqual([out.status, out.posts.length], [status, 4]);
+  });
+}
+
+test("a feed that empties with no failed request keeps the posts and says so", async () => {
+  const replay = listingReplay([1, 2]);
+  const { querySelectorAll } = replay.document;
+  let scrolled = false;
+  replay.window = { scrollTo() { scrolled = true; } };
+  replay.document.querySelectorAll = (selector) => scrolled ? [] : querySelectorAll(selector);
+  const out = await runListing(replay, { limit: 5 });
+  assert.deepEqual([out.status, out.posts.length, out.lost_results], [200, 2, true]);
+});
+
+test("a refused request for something else does not fail the results", async () => {
+  const resources = [answered("/svc/shreddit/left-nav-communities-controller", 429), answered(MORE_RESULTS, 200),
+                     answered(MORE_POSTS, 200), { name: "https://ads.example/x", responseStatus: 403 }];
+  assert.equal((await runSearch({}, { resources })).status, 200);
+  assert.equal((await runListing(listingReplay([1, 2]), { limit: 5 }, resources)).status, 200);
+});
+
+for (const [count, comments, waits] of [["48", 50, true], ["0", 50, false], ["48", 0, false]]) {
+  test(`a read asked for ${comments} of ${count} comments ${waits ? "waits" : "does not wait"} for a late section`, async () => {
+    let rendered = false, printed;
+    const ready = [];
+    const document = threadDocument(count, fixture.comments);
+    const shells = threadDocument(count, fixture.comments.map(row => ({ ...row, text: null })));
+    const { querySelectorAll } = document;
+    document.querySelector("shreddit-post").getClientRects = () => [{}];
+    document.querySelectorAll = (selector) => (rendered ? querySelectorAll : shells.querySelectorAll)(selector);
+    const page = {
+      async goto() {},
+      async evaluate(fn, arg) { return fn(arg); },
+      async waitForFunction(check, arg) {
+        ready.push(check(arg));
+        if (ready.at(-1)) return;
+        rendered = true;  // the comment bodies arrive half a second behind the post
+        ready.push(check(arg));
+      },
+    };
+    await runInNewContext(`(async () => { ${source} })()`, {
+      document, performance: { getEntriesByType: () => [{ responseStatus: 200 }] },
+      location: { href: "", pathname: "/comments/1y0zet7" },
+      INPUT: { action: "read", comments, attrs: { post: ["id"], comment: ["thingid"] } },
+      console: { log(line) { printed = line; } },
+      taskSpace: () => ({ page: () => page, async finish() {} }),
+    });
+    const out = JSON.parse(printed.slice("RSRC_REDDIT ".length));
+    assert.deepEqual(ready, waits ? [true, false, true] : comments ? [true, true] : [true]);
+    assert.equal(out.comments.some(comment => comment.text), waits);
+  });
+}

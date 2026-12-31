@@ -212,6 +212,14 @@ def test_rate_limit_mid_search_stops_and_keeps_earlier_items(run):
     assert env["meta"]["attempts"][0]["requests"] == 2
 
 
+def test_404_after_a_working_page_keeps_its_posts_and_stops_after_one_retry(run):
+    fake = FakeTransport(x=[(200, load("x_graphql_latest.json")), (404, b""), (404, b"")])
+    code, env, _ = run([*GQL, "q", "--per-window", "40"], fake)
+    assert code == 1 and env["error"]["code"] == "upstream_error" and len(env["items"]) == 20
+    assert env["error"]["message"].startswith("page 2 got HTTP 404 twice; an earlier page worked")
+    assert len(fake.urls) == 3
+
+
 def test_401_is_auth_failed(run):
     fake = FakeTransport(x=[(401, b"")])
     code, env, _ = run([*GQL, "q"], fake)
@@ -618,6 +626,20 @@ def test_replies_to_a_missing_post_is_not_found(run):
     assert env["items"] == [] and len(fake.urls) == 5
     assert env["error"]["message"] == f"fxtwitter conversation {POST}: HTTP 404"
     assert env["meta"]["attempts"][0]["outcome"] == "not_found"
+
+
+def test_replies_does_not_claim_an_unconfirmed_post_exists(run):
+    fake = FakeTransport(fx=[(404, {})] * 4, syndication=[(500, b"")])
+    code, env, _ = run(["replies", POST], fake)
+    assert code == 1 and env["error"]["code"] == "upstream_error"
+    assert "the post exists" not in env["error"]["message"] and "could not confirm" in env["error"]["message"]
+
+
+def test_replies_to_a_protected_post_is_not_found(run):
+    fake = FakeTransport(fx=[(401, {})] * 2, syndication=[(404, b"")])
+    code, env, _ = run(["replies", POST], fake)
+    assert code == 1 and env["error"] == {"code": "not_found", "message": f"{POST}: protected account"}
+    assert len(fake.urls) == 3
 
 
 def test_replies_404_on_a_live_post_is_upstream_error(run):

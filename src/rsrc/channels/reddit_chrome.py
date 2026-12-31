@@ -127,7 +127,7 @@ def page(tab, input_, sleep, clock) -> dict:
     if guarded:
         out["status"] = tab.evaluate(status_expr)
     denied = out.get("status") in (401, 403, 429)
-    pagination_status = None
+    pagination_status, forgiven = None, 0
     if not denied and input_["action"] == "search":
         wait(
             tab,
@@ -142,8 +142,6 @@ def page(tab, input_, sleep, clock) -> dict:
             if len(out["posts"]) >= input_["limit"]:
                 break
             before = len(out["posts"])
-            if guarded and not before:
-                break
             tab.evaluate("window.scrollTo(0, document.body.scrollHeight), true")
             wait(
                 tab,
@@ -152,22 +150,22 @@ def page(tab, input_, sleep, clock) -> dict:
                 sleep,
                 clock,
             )
+            asked = tab.evaluate("performance.now()")
             following = tab.evaluate(call("readSearch"))
-            if guarded and before and not following:
+            pagination_status = tab.evaluate(call("failedLoad", 0 if len(following) < before else forgiven))
+            if before and not following:
                 out["lost_results"] = True
                 out["loads"] += 1
                 break
-            out["posts"] = following
-            if guarded:
-                status = tab.evaluate(
-                    "performance.getEntriesByType('resource').find(r => r.name.startsWith(location.origin + "
-                    "'/svc/shreddit/search/') && [401, 403, 429].includes(r.responseStatus))?.responseStatus ?? null"
-                )
-                if status:
-                    pagination_status = status
-                    out["loads"] += 1
-                    break
-            if len(out["posts"]) <= before:
+            if len(following) >= before:
+                out["posts"] = following
+            if (pagination_status or 0) >= 500 and len(following) > before:  # an extra request failed
+                pagination_status = None
+                forgiven = asked  # not a failure that ended after these posts were read
+            if pagination_status:
+                out["loads"] += 1
+                break
+            if len(following) <= before:
                 break
             out["loads"] += 1
     elif not denied and input_["action"] == "listing":
@@ -186,12 +184,28 @@ def page(tab, input_, sleep, clock) -> dict:
                 sleep,
                 clock,
             )
-            out["posts"] = tab.evaluate(call("readListing", input_["attrs"]))
-            if len(out["posts"]) <= before:
+            asked = tab.evaluate("performance.now()")
+            following = tab.evaluate(call("readListing", input_["attrs"]))
+            pagination_status = tab.evaluate(call("failedLoad", 0 if len(following) < before else forgiven))
+            if not following:  # a failed request can empty the feed: keep what was read
+                out["lost_results"] = True
+                out["loads"] += 1
+                out.update(tab.evaluate(call("readGate")))
+                break
+            if len(following) >= before:
+                out["posts"] = following
+            if (pagination_status or 0) >= 500 and len(following) > before:  # an extra request failed
+                pagination_status = None
+                forgiven = asked  # not a failure that ended after these posts were read
+            if pagination_status:
+                out["loads"] += 1
+                break
+            if len(following) <= before:
                 break
             out["loads"] += 1
         if not out["posts"]:
             out.update(tab.evaluate(call("readGate")))
+            pagination_status = tab.evaluate(call("failedLoad"))
     elif not denied:
         wait(
             tab,
@@ -200,7 +214,10 @@ def page(tab, input_, sleep, clock) -> dict:
             sleep,
             clock,
         )
+        if input_["comments"] and not input_.get("comment"):
+            wait(tab, call("commentsReady"), SCROLL_TIMEOUT, sleep, clock)
         out.update(tab.evaluate(call("readThread", input_["attrs"])))
+        out["comments_status"] = tab.evaluate(call("failedLoad"))
         # The page of a comment that does not exist shows the post and no comment section.
         if input_.get("comment"):
             out["comment_tree"] = tab.evaluate(

@@ -24,7 +24,7 @@ Done when every entry is opened, or named in your answer as unopened with the re
 
 `rsrc x thread URL_OR_ID` takes the status URL or ID of any post in a self-thread. FxTwitter returns the author's posts starting with the first one, in the same item format as `x read`. A standalone post returns one item with a note in `meta.notes`. When FxTwitter has no thread for the ID, the command spends up to four more requests, the ones `x read` makes, to tell a missing post (`not_found`) from a FxTwitter failure (`upstream_error`).
 
-If the post replies to another account, or its self-thread starts with such a reply, `x thread` returns the author's posts from that reply on. A note gives the parent post's author and URL.
+If the post replies to another account, or its self-thread starts with such a reply, `x thread` returns the author's posts from that reply on. A note gives the parent post's author and URL, or says FxTwitter could not show it (deleted or protected).
 
 FxTwitter can cut long threads short without warning. `meta.notes` gives the number returned and flags a likely cut when first lines carry consistent counters like `(1/6)` that indicate more posts. To check for more, run `rsrc x replies LAST_POST_ID --rank recency` on the last returned post and look for replies by the same author.
 
@@ -36,7 +36,7 @@ FxTwitter can cut long threads short without warning. `meta.notes` gives the num
 - A repost sits where the account reposted it and keeps the original post's date. Its `author` is the account that wrote it, and the reposting handle is in `raw.reposted_by`.
 - When `meta.notes` says none of the posts is by the handle, there is no account item.
 
-Timeline follows the search order below. Without an explicit backend, a single route that fails setup before making a request can fall back to FxTwitter. Override the route with `--backend`, or set `--max-requests` (1 to 5, including the account lookup). The browser timeline needs at least three requests: navigation, account lookup and the feed. `--limit` counts posts, up to 200. Check `meta.truncated`.
+Timeline follows the search order below. Without an explicit backend, a single route that fails setup before making a request can fall back to FxTwitter. Override the route with `--backend`, or set `--max-requests` (1 to 5, including the account lookup). The browser timeline needs at least three requests (navigation, account lookup, feed); fewer fails setup (`config`). `--limit` counts posts, up to 200. Check `meta.truncated`. When a later page fails, `error` is set and `items` keeps what was read.
 
 For posts on one topic, replies to others or a date range, use `rsrc x search 'from:HANDLE …' --since YYYY-MM-DD`.
 

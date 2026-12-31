@@ -36,7 +36,7 @@ def test_login_selection_and_recorded_reposts(run_x, monkeypatch, backend):
     def transport(method, url, headers, body):
         assert method == "GET" and "cookie" in headers
         return 200, json.dumps({"data": {"user": {"result": replies.pop(0)}}}).encode()
-    def execute(script):
+    def execute(script, timeout=None):
         if script.startswith("const INPUT"):
             data = {"account": profile, "tweets": expected, "requests": 3}
             return ["RSRC_X " + json.dumps(data)]
@@ -56,7 +56,7 @@ def test_login_selection_and_recorded_reposts(run_x, monkeypatch, backend):
 
 
 def test_browser_rate_limit_stops_before_fallback(run_x, monkeypatch):
-    monkeypatch.setattr(browser, "execute", lambda _: ['RSRC_X {"error":"rate_limited","requests":2}'])
+    monkeypatch.setattr(browser, "execute", lambda *_: ['RSRC_X {"error":"rate_limited","requests":2}'])
     def unexpected(*args):
         pytest.fail("public fallback following rate limit")
     code, doc, _ = run_x(["timeline", HANDLE], unexpected, {"RSRC_X_SEARCH": "x-browser"})
@@ -64,8 +64,78 @@ def test_browser_rate_limit_stops_before_fallback(run_x, monkeypatch):
     assert doc["meta"]["attempts"][0]["requests"] == 2
 
 
+@pytest.mark.parametrize("error", ["upstream_error", "rate_limited", "network_error", None])
+def test_browser_timeline_keeps_posts_read_before_a_failure(run_x, monkeypatch, error):
+    """`None`: every page loads, and then the tab will not close."""
+    timeouts = []
+    def execute(script, timeout=None):
+        if script.startswith("const INPUT"):
+            timeouts.append(timeout)
+            profile = {"rest_id": "123", "core": {"screen_name": HANDLE}}
+            return ["RSRC_X " + json.dumps({"account": profile, "tweets": expected_tweets(), "requests": 4,
+                                            **({"error": error} if error else {})})]
+        if not error:
+            raise browser.BrowserError("blocked", "the tab will not close")
+        return []
+    monkeypatch.setattr(browser, "execute", execute)
+    code, doc, _ = run_x(["timeline", HANDLE, "--backend", "x-browser"], None)
+    assert code == 1 and doc["error"]["code"] == (error or "blocked")
+    assert [item["id"] for item in doc["items"]] == ["123", *[e["tweet"]["rest_id"] for e in expected_tweets()]]
+    assert doc["items"][1]["raw"]["reposted_by"] == HANDLE
+    assert doc["meta"]["attempts"][0]["requests"] == 4
+    assert timeouts == [55]  # the lookup and three feed pages may each take 10 s
+
+
+def test_cookie_timeline_keeps_posts_read_before_a_failure(run_x):
+    page = recorded_page()
+    page["timeline"]["timeline"]["instructions"][0]["entries"].append({"content": {"cursorType": "Bottom", "value": "next"}})
+    answers = iter([*[(200, json.dumps({"data": {"user": {"result": result}}}).encode())
+                      for result in ({"rest_id": "123", "core": {"screen_name": HANDLE}}, page)], (500, b"")])
+    code, doc, _ = run_x(["timeline", HANDLE, "--backend", "x-graphql"], lambda *_: next(answers),
+                         {"AUTH_TOKEN": "test", "CT0": "test"})
+    assert code == 1 and doc["error"]["code"] == "upstream_error"
+    assert len(doc["items"]) == 1 + len(expected_tweets())
+
+
+@pytest.mark.parametrize("status, error", [(500, "upstream_error"), (429, "rate_limited"), (401, "auth_failed")])
+def test_fallback_order_keeps_the_first_routes_posts_when_the_second_fails(run_x, status, error):
+    fixture = (FIXTURES / "x_fx_timeline.json").read_bytes()
+    fx = iter([(200, fixture), *[(500, b"")] * 3])
+    config = {"AUTH_TOKEN": "test", "CT0": "test", "RSRC_X_SEARCH": "fxtwitter,x-graphql"}
+    code, doc, _ = run_x(["timeline", "mitchellh", "--limit", "50"],
+                         lambda _, url, *__: next(fx) if "fxtwitter" in url else (status, b""), config)
+    assert code == 1 and doc["backend"] == "x-graphql" and doc["error"]["code"] == error
+    assert len(doc["items"]) == 5 and {item["source"] for item in doc["items"]} == {"fxtwitter"}
+    assert [a["backend"] for a in doc["meta"]["attempts"]] == ["fxtwitter", "x-graphql"]
+    assert doc["meta"]["notes"][-1] == "The items are the ones fxtwitter returned before it failed."
+
+
+def test_fallback_order_counts_posts_not_the_account(run_x):
+    repost = json.loads((FIXTURES / "x_fx_timeline.json").read_bytes())
+    repost["results"] = [repost["results"][0] | {"reposted_by": {"screen_name": "mitchellh"}}]
+    repost["results"][0]["author"]["screen_name"] = "someone_else"
+    fx = iter([(200, json.dumps(repost).encode()), (401, b"")])
+    user = {"data": {"user": {"result": {"rest_id": "123", "core": {"screen_name": "mitchellh"}}}}}
+    signed_in = iter([(200, json.dumps(user).encode()), (500, b"")])
+    config = {"AUTH_TOKEN": "test", "CT0": "test", "RSRC_X_SEARCH": "x-graphql,fxtwitter"}
+    _, doc, _ = run_x(["timeline", "mitchellh", "--limit", "50"],
+                      lambda _, url, *__: next(fx) if "fxtwitter" in url else next(signed_in), config)
+    assert not doc["ok"] and doc["backend"] == "fxtwitter"
+    assert [(item["author"], item["source"]) for item in doc["items"]] == [("someone_else", "fxtwitter")]
+
+
+def test_fallback_order_warns_with_the_posts_it_kept(run_x):
+    fx = iter([(200, (FIXTURES / "x_fx_timeline.json").read_bytes()), *[(500, b"")] * 3])
+    user = {"data": {"user": {"result": {"rest_id": "123", "core": {"screen_name": "mitchellh"}}}}}
+    config = {"AUTH_TOKEN": "test", "CT0": "test", "RSRC_X_SEARCH": "fxtwitter,x-graphql"}
+    _, doc, _ = run_x(["timeline", "mitchellh", "--limit", "50"],
+                      lambda _, url, *__: next(fx) if "fxtwitter" in url else (200, json.dumps(user).encode()), config)
+    posts = len(doc["items"]) - 1
+    assert posts and doc["warning"].startswith(f"Partial X timeline: returned {posts} posts")
+
+
 def test_missing_browser_uses_public_timeline(run_x, monkeypatch):
-    def missing(_):
+    def missing(*_):
         raise browser.CookieError("ego-browser unavailable")
     monkeypatch.setattr(browser, "execute", missing)
     fixture = (FIXTURES / "x_fx_timeline.json").read_bytes()
@@ -76,9 +146,10 @@ def test_missing_browser_uses_public_timeline(run_x, monkeypatch):
 
 
 def test_too_small_browser_cap_never_navigates(run_x, monkeypatch):
-    monkeypatch.setattr(browser, "execute", lambda _: pytest.fail("browser started"))
+    monkeypatch.setattr(browser, "execute", lambda *_: pytest.fail("browser started"))
     code, doc, _ = run_x(["timeline", HANDLE, "--max-requests", "2", "--backend", "x-browser"], None)
-    assert code != 0 and doc["meta"]["attempts"][0]["requests"] == 0
+    assert code == 2 and doc["meta"]["attempts"][0]["requests"] == 0
+    assert doc["error"]["code"] == "config" and "--max-requests 3" in doc["error"]["message"]
 
 
 def test_direct_timeline_keeps_verified_posts_when_capped(run_x):
@@ -155,7 +226,7 @@ def test_direct_timeline_of_a_missing_account_is_not_found(run_x, answer, messag
 @pytest.mark.parametrize("reason,message", [("no_account", MISSING[0][1]), ("suspended", MISSING[1][1])])
 def test_browser_timeline_of_a_missing_account_is_not_found(run_x, monkeypatch, reason, message):
     page = json.dumps({"error": "not_found", "reason": reason, "requests": 2})
-    monkeypatch.setattr(browser, "execute", lambda script: ["RSRC_X " + page] if "INPUT" in script else [])
+    monkeypatch.setattr(browser, "execute", lambda script, *_: ["RSRC_X " + page] if "INPUT" in script else [])
     code, doc, _ = run_x(["timeline", HANDLE], None, {"RSRC_X_SEARCH": "x-browser"})
     assert code == 1 and doc["error"] == {"code": "not_found", "message": message}
 

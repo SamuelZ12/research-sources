@@ -4,8 +4,9 @@ Each command runs `tiktok_page.js` through `ego-browser nodejs`: one TikTok page
 task space, TikTok's own API answers back on one `RSRC_TIKTOK <json>` line. This module maps them.
 
 Search reads the answers the search page requests itself: a bare in-page request for the same
-route came back empty (tested 2026-12-07). A read loads /explore and fetches the video's details
-and comments in that page, because the video page itself answered HTTP 403 in a signed-in session.
+route came back empty (tested 2026-12-07). A read loads the video's page, takes the details from the
+JSON TikTok puts in it (since 2026-12-14 a bare request for them comes back empty too), and asks for
+the comments from there.
 The caption file comes from TikTok's CDN in one plain request from here.
 """
 
@@ -54,12 +55,18 @@ RULES = (
                            "stop TikTok for this session"),
     ("signed_out", "auth_failed", "Ego Lite is not signed in to TikTok; " + SIGN_IN),
     ("missing", "not_found", "TikTok says the video does not exist or is private"),
+    ("unanswered", "network_error", "TikTok did not answer {silent}: the request failed"),
+    ("down", "upstream_error", "TikTok could not answer {down} (HTTP {down_status})"),
+    ("empty", "upstream_error", "TikTok answered {what} with an empty HTTP 200, which it sends to requests it does not "
+                                "trust; this will not fix itself"),
+    ("withheld", "upstream_error", "TikTok's video page held no readable video details: TikTok kept them back from this "
+                                   "session, or the page may have changed"),
     ("unrecognized", "upstream_error", "TikTok answered {what} in a shape rsrc does not recognize "
                                        "(HTTP {status}, status_code {code}); the page may have changed"),
 )
 
 _ID = re.compile(r"\d{10,25}")
-_VIDEO_PATH = re.compile(r"/@[^/]+/video/(\d{10,25})/?")
+_VIDEO_PATH = re.compile(r"/@([^/]+)/video/(\d{10,25})/?")
 _MOBILE_PATH = re.compile(r"/v/(\d{10,25})\.html")
 _HOSTS = ("tiktok.com", "www.tiktok.com", "m.tiktok.com")
 _SHORT_HOSTS = ("vm.tiktok.com", "vt.tiktok.com")
@@ -102,7 +109,9 @@ def run_search(args, ctx) -> dict:
     if not 1 <= args.limit <= MAX_LIMIT:
         return env.usage(CHANNEL, "search", f"--limit must be between 1 and {MAX_LIMIT}, got {args.limit}")
     url = f"{BASE}/search/video?{urlencode({'q': args.query})}"
-    page, failure, attempt = _load(ctx, {"action": "search", "url": url, "limit": args.limit, "max_pages": MAX_PAGES})
+    since = _midnight(args.since) if args.since else None
+    page, failure, attempt = _load(ctx, {"action": "search", "url": url, "limit": args.limit, "since": since,
+                                         "max_pages": MAX_PAGES})
     meta = {"attempts": [attempt], "notes": []}
     if failure:
         return env.envelope(CHANNEL, "search", input_, BACKEND, meta=meta, error=env.error(*failure))
@@ -117,7 +126,6 @@ def run_search(args, ctx) -> dict:
         error = classify(page, what="the search page") or (
             "upstream_error", "TikTok's search page sent no search request within 15 s; the page may have changed")
 
-    since = _midnight(args.since) if args.since else None
     items, seen, old, unreadable = [], set(), 0, 0
     for record in records:
         if isinstance(record, dict) and record.get("isAd") is True:
@@ -140,6 +148,8 @@ def run_search(args, ctx) -> dict:
     if unreadable:
         meta["notes"].append(f"{unreadable} result(s) without a video ID or author skipped")
     if answers and not error and len(items) < args.limit:
+        if since is not None and len(answers) >= MAX_PAGES and answers[-1]["body"].get("has_more") and not page.get("stalled"):
+            meta["truncated"] = "request_cap"
         # Otherwise the page had enough results and the notes above say where they went.
         why = ("TikTok loaded no more results after a scroll" if page.get("stalled")
                else "TikTok has no more results" if not answers[-1]["body"].get("has_more")
@@ -162,7 +172,9 @@ def run_read(args, ctx) -> dict:
     if problem:
         return env.usage(CHANNEL, "read", problem)
     requests = math.ceil(args.comments / COMMENT_PAGE) + 1 if args.comments else 0
-    page, failure, attempt = _load(ctx, {"action": "read", "id": video_id, "comments": args.comments,
+    named = _VIDEO_PATH.search(args.video)
+    url = f"{BASE}/@{named[1] if named else '_'}/video/{video_id}"  # the ID alone decides which video opens
+    page, failure, attempt = _load(ctx, {"action": "read", "url": url, "id": video_id, "comments": args.comments,
                                          "comment_page": COMMENT_PAGE, "comment_requests": requests})
     meta = {"attempts": [attempt], "notes": [], "rejected": []}
 
@@ -174,19 +186,23 @@ def run_read(args, ctx) -> dict:
         return env.envelope(CHANNEL, "read", input_, BACKEND, meta=meta, error=env.error(*failure))
     detail = page.get("detail")
     error = (classify(page, detail, "detail") if detail is not None else
-             classify(page, what="the explore page") or ("upstream_error", "Ego Lite returned no video details"))
-    if error:
+             classify(page, what="the video page") or ("upstream_error", "Ego Lite returned no video details"))
+    record = video = None
+    if not error:
+        record = detail["body"]["itemInfo"]["itemStruct"]
+        video = video_item(record)
+        if video is None:
+            error = ("upstream_error", "TikTok's video details have no video ID or author; the page may have changed")
+    answers = page.get("comments") or []
+    unread = error
+    if error and (error[0] != "upstream_error" or not answers or detail is None or status_code(detail["body"])):
         return fail(*error)
-    record = detail["body"]["itemInfo"]["itemStruct"]
-    video = video_item(record)
-    if video is None:
-        return fail("upstream_error", "TikTok's video details have no video ID or author; the page may have changed")
-    if video["id"] != video_id:
+    if video and video["id"] != video_id:
         meta["rejected"].append({"url": video["url"], "reason": "url_mismatch"})
         return fail("url_mismatch", f"asked for video {video_id}, TikTok returned {video['id']}")
 
-    answers = page.get("comments") or []
     comments, seen, unreadable, elsewhere = [], set(), 0, 0
+    error = None
     for answer in answers:
         error = classify(page, answer, "comments")
         if error:
@@ -195,7 +211,7 @@ def run_read(args, ctx) -> dict:
             if isinstance(row, dict) and row.get("aweme_id") not in (None, video_id):
                 elsewhere += 1
                 continue
-            item = comment_item(row, video) if isinstance(row, dict) else None
+            item = comment_item(row, video or {"id": video_id, "url": url}) if isinstance(row, dict) else None
             if item is None:
                 unreadable += 1
             elif item["id"] not in seen:
@@ -212,10 +228,15 @@ def run_read(args, ctx) -> dict:
                else "TikTok sent no new comment cursor")
         meta["notes"].append(f"{len(comments)} of --comments {args.comments}: {why}")
 
-    video["raw"]["transcript"] = _transcript(ctx, record, args.words, meta, skip=error is not None)
+    stopped = error is not None and error[0] in ("rate_limited", "blocked", "auth_failed")
+    if video:
+        video["raw"]["transcript"] = _transcript(ctx, record, args.words, meta, skip=stopped)
+    else:  # the caption address is one of the details
+        meta["notes"].append("no video details, so no video item and no transcript")
+        error = error if stopped else unread
     if error:
         attempt["outcome"] = error[0]
-    return env.envelope(CHANNEL, "read", input_, BACKEND, [video, *comments], meta=meta,
+    return env.envelope(CHANNEL, "read", input_, BACKEND, [video, *comments] if video else comments, meta=meta,
                         error=env.error(*error) if error else None)
 
 
@@ -246,6 +267,11 @@ def classify(page: dict, answer: dict | None = None, kind: str | None = None,
         body = answer.get("body")
         code = status_code(body)
     shown = answer if answer is not None else page
+    checked = {what: shown.get("status")}
+    if page.get("signed_in") is not True:
+        checked["the account check"] = page.get("account_status")
+    down = next((name for name, s in checked.items() if isinstance(s, int) and s >= 500), None)
+    silent = next((name for name, s in checked.items() if s is None), None)
     facts = {
         "rate_limited": 429 in statuses,
         # A captcha seen while the account check came back unread is a block, not an unread answer.
@@ -253,13 +279,18 @@ def classify(page: dict, answer: dict | None = None, kind: str | None = None,
             page.get("blocked") is True and page.get("signed_in") is not True),
         "signed_out": page.get("signed_in") is False or 401 in statuses,
         "missing": answer is not None and can_be_missing and (code in MISSING_CODES or answer.get("status") == 404),
+        "unanswered": not down and silent is not None and (answer is not None or page.get("status") == 200),
+        "down": down is not None,
+        "empty": answer is not None and answer.get("empty") is True,
+        "withheld": kind == "detail" and body is None,
         "unrecognized": page.get("signed_in") is not True or answer is None and _failed(page.get("status")) or answer is not None and not (
             answer.get("status") == 200 and code == 0 and shape(body)),
     }
     status = answer.get("status") if answer is not None else page.get("account_status")
     for fact, error, message in RULES:
         if facts[fact]:
-            return error, message.format(what=what, status=status, code=code)
+            return error, message.format(what=what, status=status, code=code, silent=silent,
+                                         down=down, down_status=checked.get(down))
     return None
 
 
@@ -319,7 +350,7 @@ def parse_video(value: str) -> tuple[str | None, str | None]:
                           "tiktok.com/@user/video/ID URL it lands on")
         match = host in _HOSTS and (_VIDEO_PATH.fullmatch(parts.path) or _MOBILE_PATH.fullmatch(parts.path))
         if match:
-            return match[1], None
+            return match[match.lastindex], None
     return None, f"expected a TikTok video URL (https://www.tiktok.com/@user/video/ID) or a numeric video ID, got {value!r}"
 
 
@@ -478,6 +509,8 @@ def _midnight(day: date) -> int:
 
 
 def _utc(seconds) -> str | None:
+    if isinstance(seconds, str) and re.fullmatch(r"\d{1,12}", seconds, re.ASCII):  # as the video page's JSON has it
+        seconds = int(seconds)
     if not _is_int(seconds):
         return None
     try:

@@ -9,7 +9,7 @@ RedNote commands use the rednote.com account signed in to Ego Lite. When a comma
 `rsrc rednote search QUERY [--sort general|latest|likes|comments|saves] [--limit 20] [--since YYYY-MM-DD]`
 
 - Search returns up to 40 notes in RedNote's order. The defaults are `general` and 20 notes. Each item has the title, author, publication time, engagement and a URL for `read`. Search returns no body text or comments.
-- `published_at` comes from the first eight hex digits of the note ID. `--since` drops older notes after search, starting at midnight UTC. `meta.notes` counts the drops. Fewer than `--limit` can remain.
+- `published_at` comes from the first eight hex digits of the note ID. `--since` drops older notes after search, starting at midnight UTC, and reads on past them within the page limit. `meta.notes` counts the drops. Fewer than `--limit` can remain.
 - RedNote rounds some counts. For example, `1.2万` appears as `12000` in `engagement` and as `1.2万` in `raw.counts`. An unreadable count is `null`.
 
 ## Read

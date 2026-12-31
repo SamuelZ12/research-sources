@@ -96,7 +96,9 @@ def test_usage_stops_before_request(cli_read, url):
 
 @pytest.mark.parametrize(("answer", "expected"), [
     ((302, {"Location": "/accounts/login/?next=%2Fp%2Fabc%2F&is_from_rle"}, b""), "rate_limited"),
-    ((302, {"Location": "/accounts/login/"}, b""), "auth_failed"),
+    ((302, {"Location": "/accounts/login/"}, b""), "blocked"),
+    ((401, b""), "blocked"),
+    ((200, b"<html><title>Login \xe2\x80\xa2 Instagram</title></html>"), "blocked"),
     ((429, b""), "rate_limited"), ((403, b""), "blocked"), ((404, b""), "not_found"),
     ((200, MISSING), "not_found"),
     ((200, PHOTO.replace(IDENTITY.encode(), b"Different")), "url_mismatch"),
@@ -107,6 +109,18 @@ def test_metadata_refusal_stops_before_fastdl(cli_read, answer, expected):
     code, out, calls = cli_read(answer=answer)
     assert code == 1 and out["error"]["code"] == expected and out["items"] == []
     assert calls == [("metadata", PHOTO_URL)]
+
+
+def test_logged_out_wall_does_not_ask_for_a_sign_in(cli_read):
+    _, out, _ = cli_read(answer=(302, {"Location": "/accounts/login/"}, b""))
+    assert out["error"]["code"] == "blocked" and "signing in there changes nothing" in out["error"]["message"]
+
+
+@pytest.mark.parametrize("path", ["share/p/BAKO-f_Mje", "share/reel/_69O6RoGd/"])
+def test_share_links_are_refused_without_a_request(cli_read, path):
+    code, out, calls = cli_read(argv=["instagram", "read", "https://www.instagram.com/" + path])
+    assert code == 2 and out["error"]["code"] == "usage" and calls == []
+    assert "open it in a browser and pass the full" in out["error"]["message"]
 
 
 @pytest.mark.parametrize(("state", "expected"), [
@@ -268,6 +282,52 @@ def test_read_counts_and_comments(cli_read):
     page["comments"].append({"status": 429})
     code, limited, _ = cli_read(argv=["instagram", "read", url], answer=(200, html), session=page)
     assert code == 1 and limited["error"]["code"] == "rate_limited" and limited["items"] == out["items"]
+
+
+@pytest.fixture
+def reel_read(cli_read):
+    recorded = json.loads((FIX / "instagram.json").read_text(encoding="utf-8"))
+    url = "https://www.instagram.com/mylovely_nest/reel/DfTC_DiRfQA/"
+    html = PHOTO.replace(IDENTITY.encode(), b"DfTC_DiRfQA").replace(b"nasa/p", b"mylovely_nest/reel")
+
+    def read(*flags, **state):
+        page = {"status": 200, "signed_in": True, "info": {"status": 200, "body": recorded["info"]},
+                "comments": [{"status": 200, "body": recorded["comments"]}], **state}
+        return cli_read(argv=["instagram", "read", url, *flags], answer=(200, html), session=page)[:2]
+    return read
+
+
+def test_challenge_during_comments_keeps_what_was_read(reel_read):
+    challenge = {"path": "/challenge/", "blocked": True}
+    code, out = reel_read("--comments", "20", **challenge)
+    assert code == 1 and out["error"]["code"] == "blocked"
+    post, *comments = out["items"]
+    assert len(comments) == 3 and post["engagement"]["likes"] == 276905 and post["published_at"]
+
+    code, out = reel_read(**challenge)  # default comments are optional
+    assert code == 0 and out["items"] == [post, *comments]
+    note = next(note for note in out["meta"]["notes"] if note.startswith("3 of --comments 20: "))
+    assert "challenge" in note and "login" not in note
+    assert out["meta"]["attempts"][-1]["outcome"] == "blocked"
+
+
+def test_challenge_is_not_hidden_by_an_unreadable_comment(reel_read):
+    unread = [{"status": 200, "body": {"status": "ok", "comments": [{"pk": "1"}]}}]
+    _, out = reel_read("--comments", "20", path="/challenge/", comments=unread)
+    assert out["error"]["code"] == "blocked"
+
+
+def test_short_comments_name_the_page_limit_that_cut_them(reel_read):
+    notes = lambda **state: reel_read("--comments", "100", **state)[1]["meta"]["notes"]
+    assert "3 of --comments 100: stopped after 10 comment pages" in notes(capped=True)
+    assert "3 of --comments 100: Instagram returned fewer top-level comments" in notes(capped=False)
+
+
+@pytest.mark.parametrize("status,expected", [(None, "network_error"), (502, "upstream_error")])
+def test_comment_outage_is_not_a_changed_page(reel_read, status, expected):
+    code, out = reel_read(info={"status": status, "body": None})
+    assert code == 1 and out["error"]["code"] == expected
+    assert "may have changed" not in out["error"]["message"]
 
 
 def test_check_reports_login_failure_after_fastdl(cli_read):

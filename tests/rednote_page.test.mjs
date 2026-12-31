@@ -66,6 +66,8 @@ async function run(input, options = {}) {
         assert.equal(key, "Enter");
         send("search", fixture.search_page2, { post: { keyword: "other", page: 1 } });
         send("search", options.first ?? fixture.search_page1, { post: { keyword: input.query, page: 1 }, status: options.status });
+        if (options.again) send("search", fixture.search_page1, { post: { keyword: input.query, page: 1 } });
+        if (options.page2Down) send("search", {}, { post: { keyword: input.query, page: 2 }, status: 502 });
         send("search", fixture.search_page1, { post: fixture.post });
         if (!options.wheel) late = send("search", input.sort === "general" ? fixture.search_page2 : { code: 999 }, { post: { keyword: input.query, page: 2 }, delay: input.sort !== "general" });
       },
@@ -86,6 +88,7 @@ async function run(input, options = {}) {
       },
       async wheel() {
         action("wheel");
+        if (options.wheelError) throw options.wheelError;
         if (!options.stall) send("search", fixture.search_page2, { post: { keyword: input.query, page: 2 } });
       },
     },
@@ -100,6 +103,11 @@ async function run(input, options = {}) {
     oldFeed();
     send("feed", { code: 0, data: { items: [] } }, { post: { source_note_id: "0".repeat(24) } });
     targetFeed = () => {
+      if (options.feedDown) {
+        send("feed", { code: 0, data: { items: [{ note_card: { note_id: "0".repeat(24) } }] } });
+        send("feed", {}, { post: { source_note_id: read.id }, status: 502 });
+        return;
+      }
       send("feed", fixture.feed_image_note, { post: { source_note_id: read.id } });
       send("feed", fixture.feed_video_note);
     };
@@ -152,6 +160,47 @@ test("search waits for both pages before scrolling, with two scrolls at most", a
   assert.equal(stalled.out.stalled, true);
   assert.deepEqual((await run({ ...search, limit: 1 }, { wheel: true })).actions, ["load", "type"]);
   assert.deepEqual((await run(search, { first: {}, wheel: true })).out.search, []);
+});
+
+test("search scrolls past notes older than since", async () => {
+  const notes = fixture.search_page1.data.items.filter(row => row.model_type === "note");
+  const times = notes.map(row => parseInt(row.id.slice(0, 8), 16));
+  const at = since => run({ ...search, limit: notes.length, since }, { wheel: true });
+  assert.deepEqual((await at(Math.min(...times))).actions, ["load", "type"]);
+  assert.deepEqual((await at(Math.max(...times) + 1)).actions, ["load", "type", "wheel"]);
+});
+
+test("an unreadable answer is a failure only when its status is a server error", async () => {
+  for (const [status, recorded] of [[502, 1], [200, 0]]) {
+    const { out } = await run(search, { first: {}, status, wheel: true });
+    assert.equal(out.failures?.length ?? 0, recorded, `HTTP ${status}`);
+  }
+});
+
+test("a server error does not fail a search that was answered", async () => {
+  const again = await run(search, { first: {}, status: 502, again: true });
+  assert.equal(again.out.failures, undefined);
+  assert.deepEqual(again.out.search.map(a => a.body), [fixture.search_page1, fixture.search_page2]);
+  // Page one was enough, so a failed prefetch of page two is nothing missing. Without it, it is.
+  assert.equal((await run({ ...search, limit: 1 }, { page2Down: true, wheel: true })).out.failures, undefined);
+  assert.equal((await run(search, { page2Down: true, wheel: true, stall: true })).out.failures[0].status, 502);
+});
+
+test("a tab that fails on the scroll keeps the first page", async () => {
+  const { out } = await run(search, { wheel: true, wheelError: new Error("tab closed") });
+  assert.deepEqual([out.search.length, out.interrupted, out.stalled], [1, true, undefined]);
+});
+
+test("another note's feed does not hide a server error on the asked note's", async () => {
+  assert.equal((await run(read, { feedDown: true })).out.failures?.[0].status, 502);
+});
+
+test("a malformed ID past the limit does not end the search", async () => {
+  for (const id of [7, { toString: null }]) {
+    const first = structuredClone(fixture.search_page1);
+    first.data.items.push({ model_type: "note", id });
+    assert.deepEqual((await run({ ...search, limit: 1 }, { first })).out.search[0].body.data.items.at(-1).id, id);
+  }
 });
 
 test("sort excludes delayed general responses and requires the known latest POST tag", async () => {

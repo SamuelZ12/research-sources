@@ -9,6 +9,7 @@ from urllib.parse import quote, unquote, urljoin, urlsplit
 
 from rsrc import envelope as env, http
 from rsrc.channels import ego_page
+from rsrc.html_markdown import to_markdown
 
 BACKEND = "linkedin-public"
 WAIT = "Wait before making another LinkedIn request."
@@ -371,7 +372,7 @@ def parse_profile(status, headers, body, slug):
                      "one-line summary, without dates, and the follower count is missing.")
     item = env.item(id=canonical, url=f"https://www.linkedin.com/in/{quote(canonical, safe='')}", author=name,
                     title=string(page.meta.get("og:title")) or None,
-                    text=string(person.get("description")) or summary.get("about"),
+                    text=to_markdown(string(person.get("description")).replace("\n", "<br>")) or summary.get("about"),
                     engagement=engagement, raw=raw, source="linkedin")
     return [item], notes
 
@@ -380,7 +381,7 @@ def summary_fields(description):
     """Split LinkedIn's profile summary: "About… · Experience: X · Education: Y · Location: Z ·
     500+ connections on LinkedIn. View NAME’s profile on LinkedIn, …". The last segment is LinkedIn's own."""
     parts = [part.strip() for part in description.split(" · ")]
-    tail = re.match(r"([\d,]+\+?) connections? on LinkedIn\.(?: View (.+?)['’]s profile on LinkedIn)?", parts[-1])
+    tail = re.match(r"([\d,]+\+?) connections? on LinkedIn\.(?: View (.+?)['’]s? profile on LinkedIn)?", parts[-1])
     if not tail:
         return {}
     fields = {"connections": tail[1]}

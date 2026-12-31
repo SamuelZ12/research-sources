@@ -34,7 +34,7 @@ def pages():
 
 @pytest.fixture
 def full(capsys, pages):
-    def invoke(sections=None, expected=0, environ=ON, url=URL, stop_after=None):
+    def invoke(sections=None, expected=0, environ=ON, url=URL, stop_after=None, flags=()):
         calls = []
 
         def runner(cmd, timeout):
@@ -43,7 +43,7 @@ def full(capsys, pages):
             answer = {"requests": len(names), "pages": [pages[name] for name in names]}
             return proc.Result(0, "", "RSRC_LINKEDIN " + json.dumps(answer))
 
-        argv = ["linkedin", "full", url, *(["--sections", sections] if sections else [])]
+        argv = ["linkedin", "full", url, *(["--sections", sections] if sections else []), *flags]
         code = cli.main(argv, cli.Context(environ=environ, runner=runner))
         out = json.loads(capsys.readouterr().out)
         assert code == expected, out["error"]
@@ -68,6 +68,14 @@ def test_profile_and_work_history(full):
     assert person["raw"] == {
         "kind": "profile", "connection": "2nd", "invite_pending": False, "location": "Toronto, Canada", "connections": "500+",
         "experience": ["CEO\nExample Labs · Full-time\nJan 2022 - Present", "Engineer\nOther Co\n2018 - 2021"]}
+
+
+def test_brief_keeps_the_work_history(full):
+    out, _ = full("experience,education", flags=["--brief"])
+    whole, _ = full("experience,education")
+    raw = out["items"][0]["raw"]
+    assert raw["experience"] and raw["education"] and raw["connection"] == "2nd"
+    assert raw == whole["items"][0]["raw"]
 
 
 def test_education_and_posts_leave_out_other_members(full):

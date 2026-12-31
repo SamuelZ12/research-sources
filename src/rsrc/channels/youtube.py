@@ -442,9 +442,11 @@ def _transcript(ytdlp: _YtDlp, video_id: str, info: dict, words: int, notes: lis
         text, spoken = policy.timed_transcript(cues, words)
         if not spoken:
             raise policy.Unavailable("transcript_empty")
+        if note := policy.variant_note(info, track, source, record["language"]):
+            notes.append(note)
     except policy.Unavailable as refusal:
         record["status"] = refusal.status
-        notes.append(f"no transcript: {refusal.status}")
+        notes.append(f"no transcript: {refusal.status}" + (f". {refusal.note}" if refusal.note else ""))
         return None, record, None
     except _Failed as failure:
         record["status"] = _RUN_STATUS.get(failure.code, "upstream_error")

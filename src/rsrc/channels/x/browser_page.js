@@ -11,24 +11,30 @@ async ({path, variables, application, features, id}) => {
   let response;
   try {
     response = await fetch(path + "?" + new URLSearchParams({variables: JSON.stringify(variables)}), {
-      method: "POST", credentials: "same-origin", redirect: "error", cache: "no-store",
+      method: "POST", credentials: "same-origin", redirect: "manual", cache: "no-store",
       headers: {authorization: "Bearer " + application, "x-csrf-token": csrf.value,
         "content-type": "application/json", "x-twitter-active-user": "yes",
         "x-twitter-auth-type": "OAuth2Session", "x-twitter-client-language": "en"},
       body: JSON.stringify({features, queryId: id}), signal: AbortSignal.timeout(10000)
     });
   } catch (error) {
-    return {error: error.name === "TimeoutError" ? "timeout" : "blocked"};
+    return {error: lost(error)};
   }
+  if (response.type === "opaqueredirect") return {error: "blocked"};
   /* RATE */
   const rate = readRate(response);
   if (response.status === 429) return {error: "rate_limited", rate};
   if (response.headers.get("content-type")?.includes("html")) return {error: "blocked"};
   if ([401, 403].includes(response.status)) return {error: "auth_failed"};
-  if (response.status === 404) return {error: "query_id_rejected"};
+  if (response.status === 404) return {error: "query_id_rejected", status: 404};
   if (!response.headers.get("content-type")?.includes("json"))
     return {error: "upstream_error"};
-  const doc = await response.json();
+  let doc;
+  try {
+    doc = await response.json();
+  } catch (error) {
+    return {error: lost(error)};
+  }
   if (doc.errors?.length) {
     const codes = doc.errors.map(e => Number(e.code));
     if (codes.includes(88)) return {error: "rate_limited", rate};
@@ -36,7 +42,7 @@ async ({path, variables, application, features, id}) => {
     if ([200,400,422].includes(response.status) && doc.errors.every(e =>
       e.extensions?.code === "GRAPHQL_VALIDATION_FAILED" ||
       (e.path?.includes("rawQuery") && /must be defined/i.test(e.message))))
-      return {error: "query_id_rejected"};
+      return {error: "query_id_rejected", status: response.status};
     return {error: "blocked"};
   }
   if (!response.ok) return {error: "upstream_error"};
@@ -45,10 +51,13 @@ async ({path, variables, application, features, id}) => {
 
   /* PROJECT_TWEET */
   const tweets = [];
-  let cursor = null, recognized = false, unreadable = false;
+  let cursor = null, recognized = false, unreadable = false, ended = false;
   for (const instruction of instructions) {
     if (instruction.type === "TimelineAddEntries" && instruction.entries?.length === 0) recognized = true;
-    for (const entry of [...(instruction.entries || []), ...(instruction.entry ? [instruction.entry] : [])]) {
+    if (instruction.type === "TimelineTerminateTimeline" && instruction.direction === "Bottom") recognized = ended = true;
+    const added = instruction.type === "TimelineAddToModule" && instruction.moduleItems?.length
+      ? [{content: {items: instruction.moduleItems}}] : [];
+    for (const entry of [...(instruction.entries || []), ...(instruction.entry ? [instruction.entry] : []), ...added]) {
       const c = entry.content;
       if (["Bottom", "Top"].includes(c?.cursorType)) {
         recognized = true;
@@ -63,5 +72,5 @@ async ({path, variables, application, features, id}) => {
       if (!c?.itemContent && !c?.items?.length) unreadable = true;
     }
   }
-  return tweets.length || (recognized && !unreadable) ? {tweets, cursor, rate} : {error: "upstream_error"};
+  return tweets.length || (recognized && !unreadable) ? {tweets, cursor: ended ? null : cursor, rate} : {error: "upstream_error"};
 }

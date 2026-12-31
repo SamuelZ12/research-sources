@@ -119,6 +119,11 @@ def run_read(args, ctx) -> dict:
     returned = len(items) - 1
     meta["readable_comments"] = total
     meta["notes"] = [f"{returned} of {total} readable comments returned from Algolia's fetched tree."]
+    linked = args.item.strip().partition("#")[2]
+    if _ID.fullmatch(linked) and str(int(linked)) != item_id:
+        missing = "" if any(item["id"] == str(int(linked)) for item in items) else ", which is not among these"
+        meta["notes"].append(f"The link names comment {linked}{missing}. "
+                             f"To read it with its replies, run: rsrc hn read {linked}")
     error = None
     if root.get("type") == "poll":
         poll, error = _poll_results(ctx, root, attempts)

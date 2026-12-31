@@ -67,6 +67,28 @@ def test_working_id_is_reused_for_later_pages(tmp_path):
     assert fake.search_ids() == [QUERY_IDS[0], QUERY_IDS[1], QUERY_IDS[1]]
 
 
+def test_one_404_after_a_working_page_does_not_claim_every_id_was_rejected(tmp_path):
+    fake = FakeX(working_ids={"CACHED"})  # the only ID that works, as after a rotation
+    (tmp_path / QUERY_ID_CACHE).write_text(json.dumps({"SearchTimeline": "CACHED"}), encoding="utf-8")
+    faults = [False, True, False]
+    s = searcher(lambda *request: (404, b"") if faults.pop(0) else fake(*request), tmp_path)
+    s.page("q")
+    records, _ = s.page("q", cursor="c")
+    assert [r["id"] for r in records] == ["1"] and not faults
+
+
+@pytest.mark.parametrize("cap, tried, said", [(None, 2, "twice"), (2, 1, "and --max-requests left no retry")])
+def test_a_404_that_repeats_after_a_working_page_stops_there(tmp_path, cap, tried, said):
+    fake = FakeX(working_ids={QUERY_IDS[0]})
+    s = searcher(fake, tmp_path, cap)
+    s.page("q")
+    fake.working_ids = {QUERY_IDS[1]}
+    with pytest.raises(SearchError) as e:
+        s.page("q", cursor="c")
+    assert fake.search_ids() == [QUERY_IDS[0]] * (1 + tried)
+    assert str(e.value) == f"page 2 got HTTP 404 {said}; an earlier page worked with the same query ID ({QUERY_IDS[0]})"
+
+
 def test_all_ids_rejected_explains_the_manual_fix_without_other_requests(tmp_path):
     fake = FakeX(working_ids=set())
     with pytest.raises(SearchError) as e:

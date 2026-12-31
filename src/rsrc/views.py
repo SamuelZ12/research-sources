@@ -40,10 +40,18 @@ def brief(item):
     cut = preview(row)
     raw = item.get("raw")
     if isinstance(raw, dict):
-        context = {k: raw[k] for k in ("kind", "depth", "parent_id", "post_id", "reply_to_id")
+        context = {k: raw[k] for k in ("kind", "depth", "parent_id", "post_id", "reply_to_id", "reposted_by")
                    if raw.get(k) is not None}
         if item.get("source") == hn.SOURCE and raw.get("url"):
             context["url"] = raw["url"]
+        if item.get("source") == "linkedin" and raw.get("kind") == "profile":  # raw is most of the answer
+            context.update({k: v for k, v in raw.items() if k != "image" and v is not None})
+        if isinstance(raw.get("replies"), list):  # RedNote's inline replies: items of their own, on the same URL
+            context["replies"] = []
+            for reply in raw["replies"]:
+                row_, cut_ = brief({**reply, "url": None})
+                context["replies"].append(row_)
+                cut |= cut_
         if isinstance(attrs := raw.get("attrs"), dict):
             for key, name in (("depth", "depth"), ("parentid", "parent_id"), ("postid", "post_id")):
                 if attrs.get(key) is not None:

@@ -17,11 +17,12 @@ async function lookup(body, handle = "nobody", responses = [], page = "timeline_
     cookieStore: { get: async () => ({ value: "csrf" }) },
     fetch: async url => {
       urls.push(url);
-      const {status = 200, remaining = null, reset = null} = responses.shift() || {};
+      const {status = 200, remaining = null, reset = null, type = "basic", refuse, cut} = responses.shift() || {};
+      if (refuse) throw refuse;
       const headers = new Headers({"content-type": "application/json"});
       if (remaining !== null) headers.set("x-rate-limit-remaining", remaining);
       if (reset !== null) headers.set("x-rate-limit-reset", reset);
-      return {status, ok: status === 200, headers, json: async () => bodies.shift()};
+      return {type, status, ok: status === 200, headers, json: async () => { if (cut) throw cut; return bodies.shift(); }};
     },
     URLSearchParams, AbortSignal,
   });
@@ -83,7 +84,9 @@ test("a replayed page that repeats the bottom cursor is still an error", async (
   const answer = result => ({ data: { user: { result } } });
   const first = answer(recorded.UserTweets[0]);
   const result = await lookup([answer(recorded.UserByScreenName), first, first], "aaruHQ");
-  assert.deepEqual({ ...result }, { error: "upstream_error", requests: 4 });
+  assert.equal(result.error, "upstream_error");
+  assert.equal(result.requests, 4);
+  assert.equal(result.tweets.length, 4);
 });
 
 test("a timeline keeps the last successful page without spending the reserve", async () => {
@@ -128,4 +131,50 @@ test("a timeline cut short resumes at its cursor without a second lookup", async
   assert.deepEqual([...done.tweets].map(entry => entry.tweet.rest_id), ["1", "2"]);
   assert.equal(done.requests, 2);
   assert.equal(JSON.parse(new URL(urls[0], "https://x.com").searchParams.get("variables")).cursor, "next");
+});
+
+test("a timeline returns the posts it read before a later answer failed", async () => {
+  const recorded = JSON.parse(readFileSync(new URL("fixtures/x_user_tweets_end.json", import.meta.url), "utf8"));
+  const answer = result => ({ data: { user: { result } } });
+  for (const [failure, code] of [[{status: 500}, "upstream_error"], [{status: 429}, "rate_limited"],
+                                 [{refuse: new TypeError("Failed to fetch")}, "network_error"]]) {
+    const result = await lookup([answer(recorded.UserByScreenName), answer(recorded.UserTweets[0])], "aaruHQ",
+                                [{}, {}, failure]);
+    assert.equal(result.error, code);
+    assert.equal(result.requests, 4);
+    assert.equal(result.account.core.screen_name, "aaruHQ");
+    assert.equal(result.tweets.length, 4);
+  }
+});
+
+for (const [what, answer, code] of [
+  ["a lost connection", {refuse: new TypeError("Failed to fetch")}, "network_error"],
+  ["a body cut short", {cut: new TypeError("network error")}, "network_error"],
+  ["a stalled body", {cut: new DOMException("signal timed out", "TimeoutError")}, "timeout"],
+  ["a body that is not JSON", {cut: new SyntaxError("Unexpected end of JSON input")}, "upstream_error"],
+  ["a redirect", {type: "opaqueredirect", status: 0}, "blocked"],
+]) {
+  test(`${what} is ${code} for search and timeline`, async () => {
+    for (const page of ["browser_page.js", "timeline_page.js"])
+      assert.equal((await lookup({}, "nobody", [answer], page)).error, code, page);
+  });
+}
+
+test("search reads X's end marker and posts added to a module", async () => {
+  const doc = instructions => ({data: {search_by_raw_query: {search_timeline: {timeline: {instructions}}}}});
+  const item = {itemContent: {tweet_results: {result: {rest_id: "7", legacy: {full_text: "seven"},
+    core: {user_results: {result: {core: {screen_name: "alice"}}}}}}}};
+  const end = {type: "TimelineTerminateTimeline", direction: "Bottom"};
+  const more = {content: {cursorType: "Bottom", value: "next"}};
+  const search = instructions => lookup(doc(instructions), null, [], "browser_page.js");
+  const last = await search([{type: "TimelineAddEntries", entries: [{content: item}, more]}, end]);
+  assert.equal(last.tweets.length, 1);
+  assert.equal(last.cursor, null);
+  const empty = await search([end]);
+  assert.equal(empty.error, undefined);
+  assert.equal(empty.tweets.length, 0);
+  const added = await search([{type: "TimelineAddToModule", moduleItems: [{item}]},
+                              {type: "TimelineReplaceEntry", entry: more}]);
+  assert.deepEqual([...added.tweets].map(tweet => tweet.rest_id), ["7"]);
+  assert.equal(added.cursor, "next");
 });

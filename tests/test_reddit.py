@@ -108,6 +108,14 @@ def test_search_maps_each_result(rsrc):
     assert out["meta"]["notes"] == ["7 of --limit 25: Reddit loaded no more results"]
 
 
+def test_a_repeated_result_is_not_called_the_end_of_the_results(rsrc):
+    doubled = {**SEARCH, "posts": SEARCH["posts"] + SEARCH["posts"][:2]}
+    code, out = rsrc(["search", "q", "--limit", "9"], FakeEgo(printed(doubled)))
+    assert code == 0 and len(out["items"]) == 7
+    assert out["meta"]["notes"] == ["7 of --limit 9: rsrc stopped at 9 results, some repeated, unreadable or from "
+                                    "elsewhere. A --limit above 9 reads on"]
+
+
 def test_search_limit_cuts_results_without_a_note(rsrc):
     code, out = rsrc(["search", "claude code", "--limit", "3"], FakeEgo(printed(SEARCH)))
     assert code == 0 and [i["id"] for i in out["items"]] == ["t3_1xootop", "t3_1xlwzs3", "t3_1xnnqkg"]
@@ -155,6 +163,28 @@ def test_empty_search_for_a_block_phrase_is_no_results_with_comments(rsrc):
                       "--with-comments", "1"], fake)
     assert code == 66 and out["ok"] and out["items"] == [] and len(fake.calls) == 1
     assert out["meta"]["attempts"][0]["outcome"] == "no_results"
+
+
+@pytest.mark.parametrize("text, query, code_", [
+    ("Something went wrong. Try again", "q", "upstream_error"),
+    ("Something went wrong. Try again", "wrong", "upstream_error"),
+    ("No pudimos encontrar resultados para zzqx", "zzqx", None),  # only a sign of failure is a failure
+    ("Hm...we couldn\u2019t find any results for Something  went wrong", "something went wrong", None),
+])
+def test_an_empty_results_page_fails_only_when_it_shows_an_error(rsrc, text, query, code_):
+    broken = page(search_page=True, status=200, title=f"{query} - Reddit Search!", page_text=text)
+    code, out = rsrc(["search", query], FakeEgo(printed(broken)))
+    assert (code, (out["error"] or {}).get("code")) == ((1, code_) if code_ else (66, None))
+    assert "markup may have changed" not in str(out["error"])
+
+
+@pytest.mark.parametrize("argv, answer", [(["search", "q"], SEARCH), (["top", "LocalLLaMA"], TOP)])
+@pytest.mark.parametrize("status, code_", [(429, "rate_limited"), (403, "blocked"), (503, "upstream_error")])
+def test_a_refused_or_failed_scroll_is_an_error_that_keeps_the_posts(rsrc, argv, answer, status, code_):
+    code, out = rsrc(argv, FakeEgo(printed({**answer, "status": status})))
+    assert code == 1 and out["error"]["code"] == code_ and out["meta"]["attempts"][0]["outcome"] == code_
+    assert len(out["items"]) == len(answer["posts"])
+    assert out["meta"]["notes"] == [f"{len(out['items'])} of --limit 25: the request for more failed"]
 
 
 @pytest.mark.parametrize("status, code_", [(403, "blocked"), (429, "rate_limited")])
@@ -299,6 +329,7 @@ def test_empty_feed_is_no_results(rsrc):
 @pytest.mark.parametrize("fields, code_", [
     ({"listing_page": True, "status": 403}, "blocked"),
     ({"listing_page": True, "status": 429}, "rate_limited"),
+    ({"listing_page": True, "status": 503}, "upstream_error"),
     ({"status": 404, "title": "r/zzqx"}, "not_found"),
     ({"page_text": BLOCK_TEXT}, "blocked"),
     ({"title": "Too Many Requests", "page_text": "whoa there, pardner! ..."}, "rate_limited"),
@@ -381,6 +412,18 @@ def test_read_returns_post_then_comments(rsrc):
     assert reply["raw"]["attrs"]["parentid"] == first["id"] and reply["raw"]["attrs"]["depth"] == "1"
 
 
+@pytest.mark.parametrize("argv, shown, note", [
+    ([], 12, "12 of 159 comments: Reddit's page showed no more"),
+    (["--comments", "5"], 12, None),  # as many as asked for
+    ([], 0, "0 of 159 comments: none had rendered on Reddit's page"),
+])
+def test_read_says_how_many_comments_are_missing(rsrc, argv, shown, note):
+    fake = FakeEgo(printed({**THREAD, "comments": THREAD["comments"][:shown]}))
+    code, out = rsrc(["read", "1xootop", *argv], fake)
+    assert code == 0 and out["meta"]["notes"] == ([note] if note else [])
+    assert fake.input()["comments"] == (5 if argv else 50)  # the page waits for comments only when asked
+
+
 def test_read_never_asks_the_page_for_viewer_fields(rsrc):
     fake = FakeEgo(printed(THREAD))
     rsrc(["read", "1xootop"], fake)
@@ -414,6 +457,34 @@ def test_read_focuses_on_comment_and_context(rsrc, suffix, limit, context):
     assert out["meta"]["notes"] == ["Focused on comment t1_lq6bsnz."]
     assert len(fake.calls) == out["meta"]["attempts"][0]["requests"] == 1
     assert fake.input()["url"] == "https://www.reddit.com/comments/1fs5dql/comment/lq6bsnz/?sort=top"
+
+
+@pytest.mark.parametrize("status, code_", [(429, "rate_limited"), (403, "blocked"), (503, "upstream_error")])
+def test_a_refused_request_for_comments_is_an_error_that_keeps_the_post(rsrc, status, code_):
+    code, out = rsrc(["read", "1xootop"], FakeEgo(printed({**THREAD, "comments": [], "comments_status": status})))
+    assert code == 1 and out["error"]["code"] == out["meta"]["attempts"][0]["outcome"] == code_
+    assert [i["raw"]["kind"] for i in out["items"]] == ["post"]
+    assert out["meta"]["notes"] == ["0 of 159 comments: the request for them failed"]
+
+    # With comments on the page, a refusal still stops Reddit; a server error is only noted.
+    code, out = rsrc(["read", "1xootop"], FakeEgo(printed({**THREAD, "comments_status": status})))
+    assert (code, len(out["items"])) == (0 if status == 503 else 1, 1 + len(THREAD["comments"]))
+    assert "the request for more failed" in out["meta"]["notes"][0]
+
+
+def test_a_refused_request_for_a_linked_comment_keeps_the_post(rsrc):
+    url = COMMENT_READ["focused"]["url"]
+    refused = {**COMMENT_READ["focused"], "comments": [], "comment_tree": False, "comments_status": 429}
+    code, out = rsrc(["read", url], FakeEgo(printed(refused)))
+    assert code == 1 and out["error"]["code"] == "rate_limited" and len(out["items"]) == 1
+
+
+@pytest.mark.parametrize("argv", [["search", "q"], ["top", "test"]])
+@pytest.mark.parametrize("text, code_", [("Whoa there, pardner! Your request has been rate limited.", "rate_limited"),
+                                         ("You've been blocked by network security.", "blocked")])
+def test_a_block_page_that_mentions_an_error_is_still_a_block(rsrc, argv, text, code_):
+    code, out = rsrc(argv, FakeEgo(printed(page(page_text=text + " Something went wrong. Try again"))))
+    assert code == 1 and out["error"]["code"] == code_
 
 
 def test_focused_read_keeps_nested_replies_in_page_order(rsrc):

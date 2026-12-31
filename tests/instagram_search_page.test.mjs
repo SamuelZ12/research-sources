@@ -9,13 +9,13 @@ const origin = "https://www.instagram.com";
 const search = { action: "search", url: origin + "/explore/search/keyword/?q=desk", limit: 48 };
 
 async function run(input, { path = "/", cookie = "ds_user_id=123456", status = 200, results = fixture.search,
-  fetch, graphql = 200, query = "", login = false, delays = [], fetchDelay = 0, captchaAfter } = {}) {
+  fetch, graphql = 200, query = "", login = false, delays = [], fetchDelay = 0, captchaAfter, secondStatus = graphql, wheelError } = {}) {
   const calls = [], events = [], lines = [];
   let time = 5000, enabled = false, closed = false;
   function serve(id) {
     if (!enabled) return;
     for (const requestId of ["other", id]) {
-      const response = { url: origin + "/api/graphql", status: graphql };
+      const response = { url: origin + "/api/graphql", status: id === "1" ? secondStatus : graphql };
       events.push({ method: "Network.responseReceived", params: { requestId, response } },
         { method: "Network.loadingFinished", params: { requestId } });
     }
@@ -37,7 +37,7 @@ async function run(input, { path = "/", cookie = "ds_user_id=123456", status = 2
       return fn(arg);
     },
     goto(url) { calls.push([url, time]); serve("0"); },
-    mouse: { move() {}, wheel() { calls.push(["wheel", time]); serve("1"); } },
+    mouse: { move() {}, wheel() { calls.push(["wheel", time]); if (wheelError) throw wheelError; serve("1"); } },
   };
   await runInNewContext(`(async () => {${source}\n})()`, {
     INPUT: { ...input, pace_ms: 1500 }, Buffer, URL, URLSearchParams,
@@ -63,6 +63,34 @@ test("one wheel for two search answers, ignoring unrelated GraphQL", async () =>
   assert.equal(out.search.length, 2);
   assert.equal(out.search[1].body.data.xdt_fbsearch__top_serp_graphql.edges[0].node.items[0].code, "DhBKL64IeCO");
   assert.deepEqual((await run({ ...search, limit: 3 })).calls, [search.url]);
+});
+
+test("search scrolls past posts older than since", async () => {
+  const since = 1_796_083_200;
+  const results = structuredClone(fixture.search);
+  const date = (n, taken_at) => {
+    for (const item of results[n].data.xdt_fbsearch__top_serp_graphql.edges[0].node.items) item.taken_at = taken_at;
+  };
+  date(0, since - 1);
+  assert.deepEqual((await run({ ...search, limit: 3, since }, { results })).calls, [search.url, "wheel"]);
+  date(0, since);
+  assert.deepEqual((await run({ ...search, limit: 3, since }, { results })).calls, [search.url]);
+});
+
+test("read reports its own page limit, not the end of the comments", async () => {
+  let n = 0;
+  const pages = endless => ({ fetch(url) {
+    const body = url === info ? fixture.info : structuredClone(fixture.comments);
+    if (url !== info) {
+      body.comments = [{ ...body.comments[0], pk: String(++n) }];
+      body.next_min_id = endless ? "cursor" + n : null;
+    }
+    return { status: 200, url: origin + url, text: () => JSON.stringify(body) };
+  } });
+  const cut = (await run({ ...read, comments: 100 }, pages(true))).out;
+  assert.deepEqual([cut.comments.length, cut.capped], [10, true]);
+  assert.ok(!(await run({ ...read, comments: 100 }, pages(false))).out.capped);
+  assert.ok(!(await run({ ...read, comments: 10 }, pages(true))).out.capped);
 });
 
 test("redirects, missing viewer and rate limits stop before a wheel", async () => {
@@ -113,6 +141,19 @@ test("a malformed second search answer is not a stalled scroll", async () => {
   const results = [fixture.search[0], '{"data":{"xdt_fbsearch__top_serp_graphql":'];
   const { out } = await run(search, { results });
   assert.equal(out.search[1].body, null);
+  assert.ok(!out.stalled);
+});
+
+test("a server error on the scroll is not the end of the results", async () => {
+  const { out } = await run(search, { results: [fixture.search[0], "<html>"], secondStatus: 503 });
+  assert.equal(out.search[1].status, 503);
+  assert.ok(!out.stalled);
+  assert.ok((await run(search, { results: [fixture.search[0], "<html>"] })).out.stalled);
+});
+
+test("a tab that fails on the scroll keeps the first page", async () => {
+  const { out } = await run(search, { wheelError: new Error("tab closed") });
+  assert.deepEqual(out.search.map(answer => answer.status), [200, null]);
   assert.ok(!out.stalled);
 });
 

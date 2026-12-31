@@ -66,9 +66,11 @@ FEATURES = {
 
 
 class SearchError(HttpError):
-    def __init__(self, message, query_id_rejected=False):
+    """`rejected` is X's answer when it refused the query ID, as in "got HTTP 404"."""
+
+    def __init__(self, message, rejected=None):
         super().__init__(message)
-        self.query_id_rejected = query_id_rejected
+        self.rejected = rejected
 
 
 class Searcher:
@@ -86,23 +88,33 @@ class Searcher:
         self.cookies = cookies
         self.cache_path = cache_path
         self.query_id = None
+        self.pages = 0
 
     def _fetch(self, query, product, cursor, query_id, count):
         return fetch_page(self.client, self.cookies, query, product, cursor, query_id, count)
 
     def page(self, query, product="Latest", cursor=None, count=PAGE_SIZE):
         cached = _read_cache(self.cache_path)
-        candidates = [self.query_id] if self.query_id else list(dict.fromkeys(filter(None, (cached, *QUERY_IDS))))
+        # An ID that worked a page ago did not rotate: a refusal is a passing fault, retried once.
+        candidates = ([self.query_id] * 2 if self.query_id
+                      else list(dict.fromkeys(filter(None, (cached, *QUERY_IDS)))))
+        failures = []
         for query_id in self.client.tries(candidates):
             try:
                 result = self._fetch(query, product, cursor, query_id, count)
             except SearchError as e:
-                if not e.query_id_rejected:
+                if not e.rejected:
                     raise
-                rejected = e
+                failures.append(e)
                 continue
             self._remember(query_id, cached)
+            self.pages += 1
             return result
+        rejected = failures[-1]
+        if self.query_id:
+            tried = "twice" if len(failures) == 2 else "and --max-requests left no retry"
+            raise SearchError(f"page {self.pages + 1} {rejected.rejected} {tried}; an earlier page worked with "
+                              f"the same query ID ({self.query_id})") from rejected
         if query_id != candidates[-1]:
             raise SearchError(
                 f"{rejected}. --max-requests stopped rotation before all SearchTimeline query IDs were tried."
@@ -261,10 +273,10 @@ def fetch_page(client, cookies, query, product="Latest", cursor=None, query_id=Q
     body = json.dumps({"features": FEATURES, "queryId": query_id}).encode()
     status, raw = client.request("POST", url, headers(cookies), body)
     if status == 404:
-        raise SearchError(f"HTTP 404 for query ID {query_id}", query_id_rejected=True)
+        raise SearchError(f"HTTP 404 for query ID {query_id}", rejected="got HTTP 404")
     data = _json(raw) if status in (400, 422) else None
     if data and _validation_failed(data):
-        raise SearchError(f"HTTP {status}: query ID {query_id} rejected", query_id_rejected=True)
+        raise SearchError(f"HTTP {status}: query ID {query_id} rejected", rejected=f"got HTTP {status}")
     if data and data.get("errors"):
         check_graphql_codes(data["errors"])
     check_status(status, b"")  # never echo the body: this request carries the session cookies
@@ -274,7 +286,7 @@ def fetch_page(client, cookies, query, product="Latest", cursor=None, query_id=Q
         message = ", ".join(str(e.get("message", "unknown error")) for e in data["errors"] if isinstance(e, dict))
         for secret in cookies:  # X's own text, with the session values taken out in case it quotes them
             message = message.replace(secret, "<redacted>")
-        raise SearchError(message or "X returned an error", query_id_rejected=_validation_failed(data))
+        raise SearchError(message or "X returned an error", rejected="failed validation" if _validation_failed(data) else None)
     try:
         return parse_page(data)
     except (KeyError, AttributeError, TypeError, ValueError):

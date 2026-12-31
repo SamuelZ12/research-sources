@@ -9,7 +9,7 @@
 - Each item is one video (`raw.kind: video`): its URL, the author's handle, the publish time, the caption in `text`, and views, likes, comments, shares and saves in `engagement`.
 - `raw` has the author's display name (`nickname`), `verified`, `duration` in seconds, the caption's `language`, and `captions`, which says whether the video has a caption track.
 - Ads are dropped.
-- TikTok's web search has no date filter. `--since` drops older videos after they arrive, and `meta.notes` says how many. Fewer than `--limit` can remain.
+- TikTok's web search has no date filter. `--since` drops older videos after they arrive, reads on past them within the page limit, and `meta.notes` says how many. Fewer than `--limit` can remain. `meta.truncated` is `request_cap` if TikTok still had more.
 - Search returns no transcripts or comments. Use `tiktok read` on the videos you choose.
 
 ## Read
@@ -28,7 +28,7 @@
 Every page load, scroll and request in the page waits at least 1.5 seconds after the one before.
 
 - Search loads one search page, checks the login, and scrolls up to twice for more results. A scroll that loads nothing gets one more paced try. That is at most 3 result pages.
-- Read loads TikTok's Explore page, checks the login, then asks for the video's details and one comment page per 20 comments, plus one. That is at most 6 comment pages. It then makes one request to TikTok's file server for the caption file.
+- Read loads the video's page, which holds its details, checks the login, then asks for one comment page per 20 comments, plus one. That is at most 6 comment pages. It then makes one request to TikTok's file server for the caption file.
 - A block or rate limit stops the command at once.
 
 `rsrc check tiktok` loads the Explore page once and checks that Ego Lite is signed in to TikTok.
@@ -39,4 +39,5 @@ Every page load, scroll and request in the page waits at least 1.5 seconds after
 - `blocked`: TikTok showed a captcha or verification page, or refused the request. Stop TikTok for the session.
 - `rate_limited`: stop TikTok for the session. Never retry.
 - `config` saying `ego-browser not found`: ask the user to install and open Ego Lite.
+- `upstream_error` naming an empty answer or details TikTok kept back: TikTok turned the request down without saying so. Report it and do not rerun. Comments that did arrive stay in `items`; without details there is no transcript.
 - `upstream_error` whose message says `shape rsrc does not recognize` or `the page may have changed` will not fix itself. Report it and do not rerun.
