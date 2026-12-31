@@ -36,11 +36,12 @@ function readListing(attrs) {
 
 function failedLoad() {
   // The document can be fine while Reddit refuses, or fails, a request that brings a search page or a
-  // feed its results. Other fragments (menus, sidebars, ads) say nothing about the results.
+  // feed its results, or a thread its comments. Other fragments (menus, sidebars, ads) say nothing
+  // about those. A refusal always counts; a server error only until a later request succeeds.
   const statuses = performance.getEntriesByType("resource")
-    .filter((r) => /^https:\/\/www\.reddit\.com\/svc\/shreddit\/(search|community-more-posts|feeds)\//.test(r.name))
+    .filter((r) => /^https:\/\/www\.reddit\.com\/svc\/shreddit\/(search|community-more-posts|feeds|comments|more-comments)\//.test(r.name))
     .map((r) => r.responseStatus);
-  return statuses.find((s) => [401, 403, 429].includes(s)) ?? statuses.find((s) => s >= 500) ?? null;
+  return statuses.find((s) => [401, 403, 429].includes(s)) ?? statuses.slice(-1).find((s) => s >= 500) ?? null;
 }
 
 function commentsReady() {
@@ -217,6 +218,7 @@ async function loadPage(task) {
         break;
       }
       out.posts = next;
+      if (paginationStatus >= 500 && next.length > before) paginationStatus = null;  // an extra request failed
       if (paginationStatus) { out.loads += 1; break; }
       if (out.posts.length <= before) break;
       out.loads += 1;
@@ -236,6 +238,7 @@ async function loadPage(task) {
       paginationStatus = await page.evaluate(failedLoad);
       // A failed request can empty the feed. Keep what was read.
       if (!paginationStatus || next.length >= before) out.posts = next;
+      if (paginationStatus >= 500 && next.length > before) paginationStatus = null;  // an extra request failed
       if (paginationStatus) { out.loads += 1; break; }
       if (out.posts.length <= before) break;
       out.loads += 1;
@@ -252,6 +255,7 @@ async function loadPage(task) {
     if (INPUT.comments > 0 && !INPUT.comment)
       await page.waitForFunction(commentsReady, undefined, { timeout: 8000 }).catch(() => {});
     Object.assign(out, await page.evaluate(readThread, INPUT.attrs));
+    out.comments_status = await page.evaluate(failedLoad);
     // The page of a comment that does not exist shows the post and no comment section.
     if (INPUT.comment) out.comment_tree = await page.evaluate(() => !!document.querySelector("shreddit-comment-tree"));
   }

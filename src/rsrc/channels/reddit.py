@@ -185,7 +185,7 @@ def run_search(args, ctx) -> dict:
     if page.get("lost_results") and not access_error:
         access_error = page_failure(page, "search")
     if not records:
-        access_error = access_error or shown_failure(page, args.query)
+        access_error = access_error or shown_failure(page, "search", args.query)
         # Reddit's results page shows the query in its title and empty-result text, so a block phrase
         # there can be the query itself. A block page has no results tabs; a refusing status is above.
         if page.get("search_page") and not access_error:
@@ -233,7 +233,7 @@ def run_top(args, ctx) -> dict:
     records = page.get("posts") or []
     refused = load_failure(page)
     if not records:
-        failure = refused or shown_failure(page)
+        failure = refused or shown_failure(page, "top")
         if not failure and page.get("status") == 404 and not page.get("community_gate"):
             failure = "not_found", f"no such community: r/{subreddit}"
         # An empty feed is a real answer (a quiet community in the past hour); anything else fails.
@@ -355,16 +355,19 @@ def access_failure(page):
     return None
 
 
-def load_failure(page):
+def load_failure(page, what="results"):
     """`access_failure`, or a server error on the page or on a request for its results."""
     status = page.get("status")
     if isinstance(status, int) and status >= 500:
-        return "upstream_error", f"Reddit failed to load results at {page['url']} (HTTP {status})"
+        return "upstream_error", f"Reddit failed to load {what} at {page['url']} (HTTP {status})"
     return access_failure(page)
 
 
-def shown_failure(page, query=""):
-    """Reddit's error text on a page without results, which also names the query."""
+def shown_failure(page, action, query=""):
+    """Reddit's error text on a page without results, which also names the query. None when the page is
+    a block, a rate limit or a missing community, which `page_failure` names."""
+    if not (page.get("search_page") or page.get("listing_page")) and page_failure(page, action)[0] != "upstream_error":
+        return None
     text, query = (" ".join(s.lower().split()) for s in (page.get("page_text") or "", query))
     if any(marker in query for marker in FAILED_MARKERS):
         text = text.replace(query, "")
@@ -481,10 +484,16 @@ def run_read(args, ctx) -> dict:
         meta["notes"] = [page["post"]["removal_notice"]]
     post["raw"]["kind"] = "post"
     records = page.get("comments") or []
+    # A refusal of the request for comments stops Reddit. A server error matters only when none came.
+    comments_page = {"url": page.get("url"), "status": page.get("comments_status")}
+    refused = access_failure(comments_page)
+    unread = refused or load_failure(comments_page, "comments")
     limit = args.comments
     if comment:
         records, failure = focused_comments(records, post["id"], comment, page.get("comment_tree"))
         if failure:
+            if failure[0] != "url_mismatch":
+                failure = unread or failure
             attempt["outcome"] = failure[0]
             # The post is verified, so it stays in `items` unless the comment is another post's.
             items = [] if failure[0] == "url_mismatch" else [post]
@@ -494,13 +503,18 @@ def run_read(args, ctx) -> dict:
     comments = [comment_item(record) for record in records[:limit]]
     total = (post["engagement"] or {}).get("comments") or 0
     if not comment and len(comments) < min(limit, total):
-        why = ("Reddit's page showed no more" if comments
-               else "none had rendered on Reddit's page. Rerun once if you need them")
+        if not comments:
+            refused = unread
+        why = (f"the request for {'more' if comments else 'them'} failed" if unread
+               else "Reddit's page showed no more" if comments else "none had rendered on Reddit's page")
         meta.setdefault("notes", []).append(f"{len(comments)} of {total} comments: {why}")
     for item in comments:
         item["raw"]["kind"] = "comment"
     if comment:
         comments[0]["raw"]["linked"] = True
+    if refused:
+        attempt["outcome"] = refused[0]
+        return env.envelope(CHANNEL, "read", input_, backend, [post, *comments], meta=meta, error=env.error(*refused))
     return env.envelope(CHANNEL, "read", input_, backend, [post, *comments], meta=meta)
 
 

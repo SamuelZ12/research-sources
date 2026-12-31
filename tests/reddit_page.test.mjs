@@ -450,13 +450,42 @@ for (const comment_search of [false, true]) {
 
 const MORE_RESULTS = "/svc/shreddit/search/?cursor=x", MORE_POSTS = "/svc/shreddit/community-more-posts/top/?after=x";
 
-for (const status of [429, 403, 503]) {
+for (const status of [429, 403]) {
   test(`HTTP ${status} on a request for more results is the page's status`, async () => {
     assert.equal((await runSearch({}, { resources: [answered(MORE_RESULTS, status)] })).status, status);
     const top = await runListing(listingReplay([1, 2]), { limit: 5 }, [answered(MORE_POSTS, status)]);
     assert.equal(top.status, status);
     assert.equal(top.posts.length, 4);
     assert.equal((await runListing(listingReplay([]), { limit: 5 }, [answered(MORE_POSTS, status)])).status, status);
+  });
+}
+
+test("HTTP 503 on a request for more results counts only when no posts came", async () => {
+  assert.equal((await runSearch({}, { resources: [answered(MORE_RESULTS, 503)] })).status, 503);
+  assert.equal((await runListing(listingReplay([]), { limit: 5 }, [answered(MORE_POSTS, 503)])).status, 503);
+  const stuck = await runListing({ ...listingReplay([1, 2]), window: { scrollTo() {} } }, { limit: 5 }, [answered(MORE_POSTS, 503)]);
+  assert.deepEqual([stuck.status, stuck.posts.length], [503, 2]);
+  const grown = await runListing(listingReplay([1, 2]), { limit: 5 }, [answered(MORE_POSTS, 503)]);
+  assert.deepEqual([grown.status, grown.posts.length], [200, 6]);
+  // The page asked again and got an answer: nothing is missing.
+  assert.equal((await runSearch({}, { resources: [answered(MORE_RESULTS, 503), answered(MORE_RESULTS, 200)] })).status, 200);
+});
+
+for (const path of ["/svc/shreddit/comments/r/x/t3_1y0zet7?render-mode=partial", "/svc/shreddit/more-comments/r/x/t3_1y0zet7"]) {
+  test(`a refusal of ${path.split("/")[3]} is the read's comments_status`, async () => {
+    let printed;
+    const document = threadDocument("48", []);
+    document.querySelector("shreddit-post").getClientRects = () => [{}];
+    await runInNewContext(`(async () => { ${source} })()`, {
+      document, location: { href: "", pathname: "/comments/1y0zet7" },
+      performance: { getEntriesByType: (type) => type === "resource" ? [answered(path, 429)] : [{ responseStatus: 200 }] },
+      INPUT: { action: "read", comments: 20, attrs: { post: ["id"], comment: ["thingid"] } },
+      console: { log(line) { printed = line; } },
+      taskSpace: () => ({ page: () => ({ async goto() {}, async evaluate(fn, arg) { return fn(arg); }, async waitForFunction() {} }),
+                          async finish() {} }),
+    });
+    const out = JSON.parse(printed.slice("RSRC_REDDIT ".length));
+    assert.deepEqual([out.status, out.comments_status], [200, 429]);
   });
 }
 

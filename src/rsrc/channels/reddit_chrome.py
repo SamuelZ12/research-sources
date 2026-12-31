@@ -157,6 +157,8 @@ def page(tab, input_, sleep, clock) -> dict:
                 out["loads"] += 1
                 break
             out["posts"] = following
+            if (pagination_status or 0) >= 500 and len(following) > before:  # an extra request failed
+                pagination_status = None
             if pagination_status:
                 out["loads"] += 1
                 break
@@ -183,6 +185,8 @@ def page(tab, input_, sleep, clock) -> dict:
             pagination_status = tab.evaluate(call("failedLoad"))
             if not pagination_status or len(following) >= before:  # a failed request can empty the feed
                 out["posts"] = following
+            if (pagination_status or 0) >= 500 and len(following) > before:  # an extra request failed
+                pagination_status = None
             if pagination_status:
                 out["loads"] += 1
                 break
@@ -203,6 +207,7 @@ def page(tab, input_, sleep, clock) -> dict:
         if input_["comments"] and not input_.get("comment"):
             wait(tab, call("commentsReady"), SCROLL_TIMEOUT, sleep, clock)
         out.update(tab.evaluate(call("readThread", input_["attrs"])))
+        out["comments_status"] = tab.evaluate(call("failedLoad"))
         # The page of a comment that does not exist shows the post and no comment section.
         if input_.get("comment"):
             out["comment_tree"] = tab.evaluate(

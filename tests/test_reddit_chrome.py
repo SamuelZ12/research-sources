@@ -194,6 +194,34 @@ def test_a_refused_scroll_that_empties_the_page_keeps_the_posts(run, argv, path,
     assert code == 1 and out["error"]["code"] == "rate_limited" and len(out["items"]) == len(fixture["posts"])
 
 
+@pytest.mark.parametrize("argv, path, fixture", [(["search", "q"], "/search/", SEARCH),
+                                                 (["top", "LocalLLaMA"], "/top/", TOP)])
+@pytest.mark.parametrize("status, error", [(503, None), (429, "rate_limited")])
+def test_only_a_refusal_fails_a_result_that_new_posts_completed(run, argv, path, fixture, status, error):
+    connection.save({}, ADDRESS, False, "reddit-chrome")
+
+    class Grows(FakeTab):
+        scrolled = False
+
+        def evaluate(self, expression):
+            self.scrolled = self.scrolled or "scrollTo" in expression
+            read = super().evaluate(expression)
+            first = "function readSearch" in expression or "function readListing" in expression
+            return read[:3] if first and not self.scrolled else read
+
+    posts = fixture["posts"]
+    tab = Grows({path: (state_of(fixture), posts, None)}, failed=status)
+    _, out = run([*argv, "--limit", str(len(posts))], tab)
+    assert (out["error"] or {}).get("code") == error and len(out["items"]) == len(posts)
+
+
+def test_a_refused_request_for_comments_keeps_the_post(run):
+    connection.save({}, ADDRESS, False, "reddit-chrome")
+    tab = FakeTab({"/comments/": (state_of(THREAD), [], {**THREAD, "comments": []})}, failed=429)
+    code, out = run(["read", "1xootop"], tab)
+    assert code == 1 and out["error"]["code"] == "rate_limited" and len(out["items"]) == 1
+
+
 def test_search_with_comments_finds_results_that_render_after_the_tabs(run):
     connection.save({}, ADDRESS, False, "reddit-chrome")
     thread = SEARCH["posts"][0]["context"]["post"]["id"]

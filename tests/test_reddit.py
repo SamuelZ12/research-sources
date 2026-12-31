@@ -415,7 +415,7 @@ def test_read_returns_post_then_comments(rsrc):
 @pytest.mark.parametrize("argv, shown, note", [
     ([], 12, "12 of 159 comments: Reddit's page showed no more"),
     (["--comments", "5"], 12, None),  # as many as asked for
-    ([], 0, "0 of 159 comments: none had rendered on Reddit's page. Rerun once if you need them"),
+    ([], 0, "0 of 159 comments: none had rendered on Reddit's page"),
 ])
 def test_read_says_how_many_comments_are_missing(rsrc, argv, shown, note):
     fake = FakeEgo(printed({**THREAD, "comments": THREAD["comments"][:shown]}))
@@ -457,6 +457,34 @@ def test_read_focuses_on_comment_and_context(rsrc, suffix, limit, context):
     assert out["meta"]["notes"] == ["Focused on comment t1_lq6bsnz."]
     assert len(fake.calls) == out["meta"]["attempts"][0]["requests"] == 1
     assert fake.input()["url"] == "https://www.reddit.com/comments/1fs5dql/comment/lq6bsnz/?sort=top"
+
+
+@pytest.mark.parametrize("status, code_", [(429, "rate_limited"), (403, "blocked"), (503, "upstream_error")])
+def test_a_refused_request_for_comments_is_an_error_that_keeps_the_post(rsrc, status, code_):
+    code, out = rsrc(["read", "1xootop"], FakeEgo(printed({**THREAD, "comments": [], "comments_status": status})))
+    assert code == 1 and out["error"]["code"] == out["meta"]["attempts"][0]["outcome"] == code_
+    assert [i["raw"]["kind"] for i in out["items"]] == ["post"]
+    assert out["meta"]["notes"] == ["0 of 159 comments: the request for them failed"]
+
+    # With comments on the page, a refusal still stops Reddit; a server error is only noted.
+    code, out = rsrc(["read", "1xootop"], FakeEgo(printed({**THREAD, "comments_status": status})))
+    assert (code, len(out["items"])) == (0 if status == 503 else 1, 1 + len(THREAD["comments"]))
+    assert "the request for more failed" in out["meta"]["notes"][0]
+
+
+def test_a_refused_request_for_a_linked_comment_keeps_the_post(rsrc):
+    url = COMMENT_READ["focused"]["url"]
+    refused = {**COMMENT_READ["focused"], "comments": [], "comment_tree": False, "comments_status": 429}
+    code, out = rsrc(["read", url], FakeEgo(printed(refused)))
+    assert code == 1 and out["error"]["code"] == "rate_limited" and len(out["items"]) == 1
+
+
+@pytest.mark.parametrize("argv", [["search", "q"], ["top", "test"]])
+@pytest.mark.parametrize("text, code_", [("Whoa there, pardner! Your request has been rate limited.", "rate_limited"),
+                                         ("You've been blocked by network security.", "blocked")])
+def test_a_block_page_that_mentions_an_error_is_still_a_block(rsrc, argv, text, code_):
+    code, out = rsrc(argv, FakeEgo(printed(page(page_text=text + " Something went wrong. Try again"))))
+    assert code == 1 and out["error"]["code"] == code_
 
 
 def test_focused_read_keeps_nested_replies_in_page_order(rsrc):
