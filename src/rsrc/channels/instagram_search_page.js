@@ -30,12 +30,14 @@ async function search(page) {
   const answers = [];
   out.search = [];
   async function next() {
+    let down;
     const deadline = Date.now() + 15000;
     while (Date.now() < deadline && await ready(page)) {
       for (const { method, params } of await page.events()) {
         const { requestId, response } = params;
         if (method === "Network.responseReceived" && response.url.split("?")[0] === ORIGIN + "/api/graphql") {
           if ([401, 403, 429].includes(response.status)) return { status: response.status };
+          if (response.status >= 500) down = { status: response.status };
           pending.set(requestId, response.status);
         }
         if (method !== "Network.loadingFinished" || !pending.has(requestId)) continue;
@@ -59,6 +61,8 @@ async function search(page) {
       if (answers.length) return answers.shift();
       await sleep(250);
     }
+    // Other requests share the search's address, so a server error counts only when no results came.
+    return down;
   }
   const first = await next();
   if (!first) return;
@@ -80,14 +84,18 @@ async function search(page) {
     }
   }
   if (codes.size >= INPUT.limit) return;
-  if (!answers.length) {
-    await page.mouse.move(640, 480);
-    if (!await pace(page)) return;
-    await page.mouse.wheel(0, 4000);
+  try {
+    if (!answers.length) {
+      await page.mouse.move(640, 480);
+      if (!await pace(page)) return;
+      await page.mouse.wheel(0, 4000);
+    }
+    const second = await next();
+    if (second) out.search.push(second);
+    else out.stalled = true;
+  } catch {
+    out.search.push({ status: null, body: null });  // the tab failed: keep the page already read
   }
-  const second = await next();
-  if (second) out.search.push(second);
-  else out.stalled = true;
 }
 
 async function media(page, path) {

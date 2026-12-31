@@ -145,7 +145,7 @@ def search(args, ctx):
         why = ("Instagram loaded no more results after a scroll" if page.get("stalled")
                else "Instagram has no more results" if not more
                else "stopped after 2 result pages" if len(answers) >= 2 else None)
-        if dropped and more and not page.get("stalled"):
+        if since and more and len(answers) >= 2 and not page.get("stalled"):
             truncated = "request_cap"
         if why:
             notes.append(f"{len(items)} of --limit {args.limit}: {why}")

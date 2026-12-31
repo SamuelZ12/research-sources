@@ -156,7 +156,8 @@ def test_usage(run, args):
 
 @pytest.mark.parametrize("state,error", [({"signed_in": False}, "auth_failed"), ({"signed_in": None}, "upstream_error"),
                                          ({"blocked": True}, "blocked"), ({"status": 429}, "blocked"),
-                                         ({"search": []}, "upstream_error"), ({"stalled": True}, "upstream_error")])
+                                         ({"search": []}, "upstream_error"), ({"stalled": True}, "upstream_error"),
+                                         ({"interrupted": True}, "network_error")])
 def test_page_failure(run, page, state, error):
     page.update(state)
     assert run(SEARCH, 1)[0]["error"]["code"] == error

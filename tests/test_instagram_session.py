@@ -71,6 +71,9 @@ def test_since_and_hidden_counts(search, recorded):
 def test_since_reaches_the_page_and_a_cut_short_window_is_marked(search, recorded):
     out = search(recorded["search"], "--since", "2026-12-25")
     assert out["items"] == [] and out["meta"]["truncated"] == "request_cap"
+    assert search(recorded["search"], "--since", "2024-01-01")["meta"]["truncated"] == "request_cap"  # none was old
+    assert search(recorded["search"])["meta"]["truncated"] is None
+    search(recorded["search"], "--since", "2026-12-25")
     assert search.since == 1798156800  # 2026-12-25T00:00:00Z
     recorded["search"][-1]["data"][GRID]["page_info"]["has_next_page"] = False
     assert search(recorded["search"], "--since", "2026-12-25")["meta"]["truncated"] is None

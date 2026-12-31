@@ -208,6 +208,8 @@ def _search(page, origin, inputs, items, meta):
             break
     if more and len(page["search"]) >= SEARCH_PAGES and len(items) < inputs["limit"]:
         meta["truncated"] = "request_cap"
+    if page.get("interrupted"):
+        raise _Failure("network_error", "The RedNote page failed before the second page of results loaded")
     if page.get("stalled"):
         _changed("second search page")
     if old:

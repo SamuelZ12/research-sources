@@ -88,6 +88,7 @@ async function run(input, options = {}) {
       },
       async wheel() {
         action("wheel");
+        if (options.wheelError) throw options.wheelError;
         if (!options.stall) send("search", fixture.search_page2, { post: { keyword: input.query, page: 2 } });
       },
     },
@@ -102,6 +103,11 @@ async function run(input, options = {}) {
     oldFeed();
     send("feed", { code: 0, data: { items: [] } }, { post: { source_note_id: "0".repeat(24) } });
     targetFeed = () => {
+      if (options.feedDown) {
+        send("feed", { code: 0, data: { items: [{ note_card: { note_id: "0".repeat(24) } }] } });
+        send("feed", {}, { post: { source_note_id: read.id }, status: 502 });
+        return;
+      }
       send("feed", fixture.feed_image_note, { post: { source_note_id: read.id } });
       send("feed", fixture.feed_video_note);
     };
@@ -178,6 +184,15 @@ test("a server error does not fail a search that was answered", async () => {
   // Page one was enough, so a failed prefetch of page two is nothing missing. Without it, it is.
   assert.equal((await run({ ...search, limit: 1 }, { page2Down: true, wheel: true })).out.failures, undefined);
   assert.equal((await run(search, { page2Down: true, wheel: true, stall: true })).out.failures[0].status, 502);
+});
+
+test("a tab that fails on the scroll keeps the first page", async () => {
+  const { out } = await run(search, { wheel: true, wheelError: new Error("tab closed") });
+  assert.deepEqual([out.search.length, out.interrupted, out.stalled], [1, true, undefined]);
+});
+
+test("another note's feed does not hide a server error on the asked note's", async () => {
+  assert.equal((await run(read, { feedDown: true })).out.failures?.[0].status, 502);
 });
 
 test("a malformed ID past the limit does not end the search", async () => {

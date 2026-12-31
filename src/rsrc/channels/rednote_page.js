@@ -54,11 +54,17 @@ function recordFailure(kind, status, body) {
     data: { guest: body.data?.guest === true } } });
 }
 
+// An empty feed, or the asked note's. Another note's feed is not the answer.
+function feedAnswered() {
+  const items = out.feed?.body.data?.items;
+  return Boolean(out.feed) && (!items?.length || items[0]?.note_card?.note_id === INPUT.id);
+}
+
 // The server errors that left something unread.
 function reportDown() {
   for (const [id, { kind, url, status }] of down) {
     const post = posts.get(id);
-    const answered = { login: out.signed_in !== null, feed: out.feed, comments: comments.has(url.searchParams.get("cursor") || ""),
+    const answered = { login: out.signed_in !== null, feed: feedAnswered(), comments: comments.has(url.searchParams.get("cursor") || ""),
       search: out.search.some(a => a.page === post?.page) }[kind];
     if (!answered && !complete && requested(kind, url, post, id)) recordFailure(kind, status, {});
   }
@@ -223,13 +229,18 @@ async function search(page) {
     return;
   }
   const second = () => out.search.length === INPUT.search_pages;
-  if (await wait(page, second, 2000) || out.failures || out.blocked) return;
-  for (let i = 0; i < 2; i++) {
-    if (!await pace(page) || second()) return;
-    await page.mouse.move(640, 480);
-    action();
-    await page.mouse.wheel(0, 4000);
-    if (await wait(page, second, 5000) || out.failures || out.blocked) return;
+  try {
+    if (await wait(page, second, 2000) || out.failures || out.blocked) return;
+    for (let i = 0; i < 2; i++) {
+      if (!await pace(page) || second()) return;
+      await page.mouse.move(640, 480);
+      action();
+      await page.mouse.wheel(0, 4000);
+      if (await wait(page, second, 5000) || out.failures || out.blocked) return;
+    }
+  } catch {
+    out.interrupted = true;  // the tab failed: keep the page already read
+    return;
   }
   out.stalled = true;
 }
@@ -245,8 +256,7 @@ async function read(page) {
   }, { id: INPUT.id, token: INPUT.token });
   if (!pushed) return;
   action();
-  if (!await wait(page, () => out.feed && (!out.feed.body.data?.items?.length ||
-      out.feed.body.data.items[0]?.note_card?.note_id === INPUT.id))) return;
+  if (!await wait(page, feedAnswered)) return;
   if (!out.feed.body.data?.items?.length) return;
   let cursor = "";
   const seen = new Set();
