@@ -196,9 +196,11 @@ test("another note's feed does not hide a server error on the asked note's", asy
 });
 
 test("a malformed ID past the limit does not end the search", async () => {
-  const first = structuredClone(fixture.search_page1);
-  first.data.items.push({ model_type: "note", id: 7 });
-  assert.equal((await run({ ...search, limit: 1 }, { first })).out.search[0].body.data.items.at(-1).id, 7);
+  for (const id of [7, { toString: null }]) {
+    const first = structuredClone(fixture.search_page1);
+    first.data.items.push({ model_type: "note", id });
+    assert.deepEqual((await run({ ...search, limit: 1 }, { first })).out.search[0].body.data.items.at(-1).id, id);
+  }
 });
 
 test("sort excludes delayed general responses and requires the known latest POST tag", async () => {

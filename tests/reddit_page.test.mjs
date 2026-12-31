@@ -508,6 +508,30 @@ test("a refused scroll that empties a feed keeps the posts read", async () => {
   assert.deepEqual([out.status, out.posts.length], [429, 2]);
 });
 
+// Two posts grow to four beside a 503, then the next scroll leaves `left` of them.
+for (const [left, status] of [[0, 503], [1, 503]]) {
+  test(`a feed that shrinks to ${left} after a forgiven 503 keeps the posts and reports it`, async () => {
+    const replay = listingReplay([1, 2]);
+    const { document, window: { scrollTo } } = replay;
+    const { querySelectorAll } = document;
+    let scrolls = 0;
+    replay.window = { scrollTo() { if (!scrolls++) scrollTo(); } };
+    document.querySelectorAll = (selector) => scrolls > 1 ? querySelectorAll(selector).slice(0, left) : querySelectorAll(selector);
+    const out = await runListing(replay, { limit: 9 }, [{ ...answered(MORE_POSTS, 503), responseEnd: 900 }]);
+    assert.deepEqual([out.status, out.posts.length], [status, 4]);
+  });
+}
+
+test("a feed that empties with no failed request keeps the posts and says so", async () => {
+  const replay = listingReplay([1, 2]);
+  const { querySelectorAll } = replay.document;
+  let scrolled = false;
+  replay.window = { scrollTo() { scrolled = true; } };
+  replay.document.querySelectorAll = (selector) => scrolled ? [] : querySelectorAll(selector);
+  const out = await runListing(replay, { limit: 5 });
+  assert.deepEqual([out.status, out.posts.length, out.lost_results], [200, 2, true]);
+});
+
 test("a refused request for something else does not fail the results", async () => {
   const resources = [answered("/svc/shreddit/left-nav-communities-controller", 429), answered(MORE_RESULTS, 200),
                      answered(MORE_POSTS, 200), { name: "https://ads.example/x", responseStatus: 403 }];

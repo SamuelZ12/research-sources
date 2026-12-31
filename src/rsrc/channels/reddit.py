@@ -232,6 +232,8 @@ def run_top(args, ctx) -> dict:
         return env.envelope(CHANNEL, "top", input_, backend, meta=meta, error=env.error(*failure))
     records = page.get("posts") or []
     refused = load_failure(page)
+    if page.get("lost_results") and not refused:
+        refused = page_failure(page, "top")
     if not records:
         failure = refused or shown_failure(page, "top")
         if not failure and page.get("status") == 404 and not page.get("community_gate"):

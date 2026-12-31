@@ -212,20 +212,21 @@ async function loadPage(task) {
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
       await page.waitForFunction((n) => document.querySelectorAll('[data-testid="sdui-post-unit"]').length > n,
                                  before, { timeout: 8000 }).catch(() => {});
+      const asked = await page.evaluate(() => performance.now());
       const next = await page.evaluate(readSearch);
-      paginationStatus = await page.evaluate(failedLoad, forgiven);
+      paginationStatus = await page.evaluate(failedLoad, next.length < before ? 0 : forgiven);
       if (before && !next.length) {
         out.lost_results = true;
         out.loads += 1;
         break;
       }
-      out.posts = next;
+      if (next.length >= before) out.posts = next;
       if (paginationStatus >= 500 && next.length > before) {  // an extra request failed
         paginationStatus = null;
-        forgiven = await page.evaluate(() => performance.now());
+        forgiven = asked;  // not a failure that ended after these posts were read
       }
       if (paginationStatus) { out.loads += 1; break; }
-      if (out.posts.length <= before) break;
+      if (next.length <= before) break;
       out.loads += 1;
     }
   } else if (!denied && INPUT.action === "listing") {
@@ -239,16 +240,23 @@ async function loadPage(task) {
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
       await page.waitForFunction((n) => document.querySelectorAll("shreddit-feed shreddit-post").length > n,
                                  before, { timeout: 8000 }).catch(() => {});
+      const asked = await page.evaluate(() => performance.now());
       const next = await page.evaluate(readListing, INPUT.attrs);
-      paginationStatus = await page.evaluate(failedLoad, forgiven);
+      paginationStatus = await page.evaluate(failedLoad, next.length < before ? 0 : forgiven);
       // A failed request can empty the feed. Keep what was read.
-      if (!paginationStatus || next.length >= before) out.posts = next;
+      if (!next.length) {
+        out.lost_results = true;
+        out.loads += 1;
+        Object.assign(out, await page.evaluate(readGate));
+        break;
+      }
+      if (next.length >= before) out.posts = next;
       if (paginationStatus >= 500 && next.length > before) {  // an extra request failed
         paginationStatus = null;
-        forgiven = await page.evaluate(() => performance.now());
+        forgiven = asked;  // not a failure that ended after these posts were read
       }
       if (paginationStatus) { out.loads += 1; break; }
-      if (out.posts.length <= before) break;
+      if (next.length <= before) break;
       out.loads += 1;
     }
     if (!out.posts.length) {

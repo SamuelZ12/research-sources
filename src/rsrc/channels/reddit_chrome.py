@@ -150,20 +150,22 @@ def page(tab, input_, sleep, clock) -> dict:
                 sleep,
                 clock,
             )
+            asked = tab.evaluate("performance.now()")
             following = tab.evaluate(call("readSearch"))
-            pagination_status = tab.evaluate(call("failedLoad", forgiven))
+            pagination_status = tab.evaluate(call("failedLoad", 0 if len(following) < before else forgiven))
             if before and not following:
                 out["lost_results"] = True
                 out["loads"] += 1
                 break
-            out["posts"] = following
+            if len(following) >= before:
+                out["posts"] = following
             if (pagination_status or 0) >= 500 and len(following) > before:  # an extra request failed
                 pagination_status = None
-                forgiven = tab.evaluate("performance.now()")
+                forgiven = asked  # not a failure that ended after these posts were read
             if pagination_status:
                 out["loads"] += 1
                 break
-            if len(out["posts"]) <= before:
+            if len(following) <= before:
                 break
             out["loads"] += 1
     elif not denied and input_["action"] == "listing":
@@ -182,17 +184,23 @@ def page(tab, input_, sleep, clock) -> dict:
                 sleep,
                 clock,
             )
+            asked = tab.evaluate("performance.now()")
             following = tab.evaluate(call("readListing", input_["attrs"]))
-            pagination_status = tab.evaluate(call("failedLoad", forgiven))
-            if not pagination_status or len(following) >= before:  # a failed request can empty the feed
+            pagination_status = tab.evaluate(call("failedLoad", 0 if len(following) < before else forgiven))
+            if not following:  # a failed request can empty the feed: keep what was read
+                out["lost_results"] = True
+                out["loads"] += 1
+                out.update(tab.evaluate(call("readGate")))
+                break
+            if len(following) >= before:
                 out["posts"] = following
             if (pagination_status or 0) >= 500 and len(following) > before:  # an extra request failed
                 pagination_status = None
-                forgiven = tab.evaluate("performance.now()")
+                forgiven = asked  # not a failure that ended after these posts were read
             if pagination_status:
                 out["loads"] += 1
                 break
-            if len(out["posts"]) <= before:
+            if len(following) <= before:
                 break
             out["loads"] += 1
         if not out["posts"]:

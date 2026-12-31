@@ -244,7 +244,8 @@ async function read(page) {
   const details = await page.evaluate(videoDetails);
   await signIn(page);
   if (refused() || !out.signed_in) return;
-  out.detail = { status: out.status, body: details, blocked: false };
+  // Readable details are an answer, whatever status the document came with.
+  out.detail = { status: details ? 200 : out.status, body: details, blocked: false };
   out.comments = [];
   // The comments need only the ID, so they are read unless TikTok says the video is gone or names another.
   const item = details?.itemInfo?.itemStruct;

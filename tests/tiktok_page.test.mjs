@@ -26,7 +26,7 @@ const commentPages = { 0: recorded.comments[0], [recorded.comments[0].cursor]: r
 //   captcha: "load" | "account" | "scroll": a captcha appears then, in place of any search answer.
 async function run(input, { account = ACCOUNT, results = pages(3), searchStatus = 200, wheelLoads = true,
   captcha: captchaAt, title = "TikTok - Make Your Day", gotoError, otherHost, detail = recorded.detail,
-  failBody, failStatus = 429, lost, cutOff, nextLost, wheelError, comments = commentPages } = {}) {
+  failBody, failStatus = 429, pageStatus = 200, lost, cutOff, nextLost, wheelError, comments = commentPages } = {}) {
   let clock = 1_000_000;
   let captcha = captchaAt === "load";
   let served = 0;
@@ -135,7 +135,7 @@ async function run(input, { account = ACCOUNT, results = pages(3), searchStatus 
     taskSpace: async name => { assert.equal(name, "test"); return task; },
     document, fetch, Buffer, URL,
     window: { scrollTo() { log.push(["jump", null, clock]); scrolled(); } },
-    performance: { getEntriesByType: () => [{ responseStatus: 200 }] },
+    performance: { getEntriesByType: () => [{ responseStatus: pageStatus }] },
     Date: { now: () => clock },
     setTimeout: (resolve, ms) => { clock += ms; resolve(); },
     console: { log(line) {
@@ -392,6 +392,11 @@ test("comments are read without readable details, but not for a missing or anoth
     const { log } = await run(READ, { detail });
     assert.ok(!fetched(log, "/api/comment/list/"), JSON.stringify(detail).slice(0, 80));
   }
+});
+
+test("readable details count as answered when the document's status is 404", async () => {
+  assert.equal((await run(READ, { pageStatus: 404 })).output.detail.status, 200);
+  assert.equal((await run(READ, { pageStatus: 404, detail: null })).output.detail.status, 404);
 });
 
 test("a signed-out session reads nothing past the account check", async () => {

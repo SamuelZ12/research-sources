@@ -222,7 +222,8 @@ async function search(page) {
   }
   const data = out.search[0].body.data;
   // A note's ID starts with its publish time. Notes older than --since do not count toward the limit.
-  const wanted = row => row?.model_type === "note" && !(parseInt(String(row.id).slice(0, 8), 16) < INPUT.since);
+  const wanted = row => row?.model_type === "note" &&
+    !(typeof row.id === "string" && parseInt(row.id.slice(0, 8), 16) < INPUT.since);
   if (!data?.has_more || !Array.isArray(data.items) ||
       new Set(data.items.filter(wanted).map(row => row.id)).size >= INPUT.limit) {
     complete = true;

@@ -239,6 +239,24 @@ def test_a_server_error_new_posts_made_up_for_does_not_come_back(run, argv, path
     assert out["error"] is None and len(out["items"]) == len(posts)
 
 
+@pytest.mark.parametrize("argv, path, fixture", [(["search", "q"], "/search/", SEARCH),
+                                                 (["top", "LocalLLaMA"], "/top/", TOP)])
+def test_a_page_that_empties_with_no_failed_request_keeps_the_posts_and_is_an_error(run, argv, path, fixture):
+    connection.save({}, ADDRESS, False, "reddit-chrome")
+
+    class Emptied(FakeTab):
+        scrolled = False
+
+        def evaluate(self, expression):
+            self.scrolled = self.scrolled or "scrollTo" in expression
+            if self.scrolled and ("function readSearch" in expression or "function readListing" in expression):
+                return []
+            return super().evaluate(expression)
+
+    code, out = run(argv, Emptied({path: (state_of(fixture), fixture["posts"], None)}))
+    assert code == 1 and out["error"]["code"] == "upstream_error" and len(out["items"]) == len(fixture["posts"])
+
+
 def test_a_refused_request_for_comments_keeps_the_post(run):
     connection.save({}, ADDRESS, False, "reddit-chrome")
     tab = FakeTab({"/comments/": (state_of(THREAD), [], {**THREAD, "comments": []})}, failed=429)
