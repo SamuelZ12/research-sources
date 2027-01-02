@@ -81,6 +81,8 @@ def test_spaces_on_a_separator_do_not_turn_the_next_cue_number_into_speech():
     assert caption_cues("00:01.000 --> 00:03.000\nCount\n \n2\napples") == [
         (1.0, "Count"), (1.0, "2"), (1.0, "apples")
     ]
+    after_an_empty_cue = "1\n00:01.000 --> 00:02.000\n \n2\n00:02.000 --> 00:03.000\nB\n"
+    assert caption_cues(after_an_empty_cue) == [(2.0, "B")]
 
 
 def test_a_line_said_again_later_is_kept_and_cue_numbers_are_dropped():
