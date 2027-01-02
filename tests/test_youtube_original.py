@@ -74,6 +74,15 @@ def test_words_cut_the_transcript_and_the_total_counts_every_word():
     assert (text, total) == ("[00:00] Claude Fable 5.2 is out. It's", 558)
 
 
+def test_spaces_on_a_separator_do_not_turn_the_next_cue_number_into_speech():
+    numbered = UPLOADED_VTT.replace("\n\n00:00:02.790", "\n \t\n2\n00:00:02.790", 1)
+    assert numbered != UPLOADED_VTT
+    assert caption_cues(numbered) == caption_cues(UPLOADED_VTT)
+    assert caption_cues("00:01.000 --> 00:03.000\nCount\n \n2\napples") == [
+        (1.0, "Count"), (1.0, "2"), (1.0, "apples")
+    ]
+
+
 def test_a_line_said_again_later_is_kept_and_cue_numbers_are_dropped():
     vtt = ("WEBVTT\n\n"
            "1\n00:00:01.000 --> 00:00:02.000\nYes.\n\n"
