@@ -234,7 +234,7 @@ def _caption_blocks(text):
         timing = _TIMING.match(raw.lstrip(" \t"))
         # Automatic tracks use spaces inside cues. Only treat padding as a
         # separator when a cue number and its timing line follow it.
-        if (lines and raw and not raw.strip(" \t") and i + 2 < len(rows)
+        if (raw and not raw.strip(" \t") and i + 2 < len(rows)
                 and rows[i + 1].strip().isdigit() and _TIMING.match(rows[i + 2].lstrip(" \t"))):
             raw = ""
         if timing or not raw:
